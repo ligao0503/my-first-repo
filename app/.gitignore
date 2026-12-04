@@ -1,0 +1,5 @@
+config/erp.json
+data/mes.db
+data/*.db-journal
+__pycache__/
+*.pyc

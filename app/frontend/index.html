@@ -1,0 +1,785 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>轻量 MES · 车间执行系统</title>
+<style>
+  :root {
+    --primary: #185FA5;
+    --primary-light: #E6F1FB;
+    --green: #3B6D11;
+    --green-light: #EAF3DE;
+    --border: #D3D1C7;
+    --text: #1A1A1A;
+    --muted: #5F5E5A;
+    --bg: #FAFAFA;
+    --danger: #A32D2D;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif; color: var(--text); background: var(--bg); }
+  header { background: #fff; border-bottom: 1px solid var(--border); padding: 14px 24px; display: flex; align-items: center; justify-content: space-between; }
+  header h1 { font-size: 18px; margin: 0; font-weight: 600; }
+  nav button { border: 1px solid var(--border); background: #fff; padding: 8px 16px; margin-left: 8px; border-radius: 6px; cursor: pointer; font-size: 14px; }
+  nav button.active { background: var(--primary); color: #fff; border-color: var(--primary); }
+  main { max-width: 1200px; margin: 20px auto; padding: 0 20px; }
+  section { display: none; }
+  section.active { display: block; }
+  .card { background: #fff; border: 1px solid var(--border); border-radius: 10px; padding: 18px; margin-bottom: 18px; }
+  .card h2 { font-size: 15px; margin: 0 0 14px; font-weight: 600; }
+  .row { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
+  input, select { border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px; font-size: 14px; background: #fff; }
+  button.primary { background: var(--primary); color: #fff; border: 1px solid var(--primary); border-radius: 6px; padding: 8px 16px; cursor: pointer; font-size: 14px; }
+  button.primary:hover { opacity: .9; }
+  button.ghost { background: #fff; border: 1px solid var(--border); border-radius: 6px; padding: 8px 16px; cursor: pointer; font-size: 14px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { border-bottom: 1px solid var(--border); padding: 9px 8px; text-align: left; }
+  th { background: var(--primary-light); color: var(--primary); font-weight: 600; }
+  tr.clickable { cursor: pointer; }
+  tr.clickable:hover { background: #F5F8FC; }
+  .badge { display: inline-block; padding: 2px 8px; border-radius: 10px; font-size: 12px; background: #F1EFE8; color: var(--muted); }
+  .badge.生产中 { background: var(--primary-light); color: var(--primary); }
+  .badge.已完工 { background: var(--green-light); color: var(--green); }
+  .badge.暂停 { background: #FCEBEB; color: var(--danger); }
+  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+  .kpi { background: #fff; border: 1px solid var(--border); border-radius: 10px; padding: 16px; }
+  .kpi .label { font-size: 12px; color: var(--muted); }
+  .kpi .value { font-size: 24px; font-weight: 600; margin-top: 6px; }
+  .msg { font-size: 13px; margin-left: 8px; }
+  .msg.ok { color: var(--green); }
+  .msg.err { color: var(--danger); }
+  .detail-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+  @media (max-width: 800px) { .detail-grid { grid-template-columns: 1fr; } }
+  .bar { height: 8px; background: #F1EFE8; border-radius: 4px; overflow: hidden; min-width: 80px; }
+  .bar > div { height: 100%; background: var(--primary); }
+  .hint { color: var(--muted); font-size: 12px; margin-top: 6px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>轻量 MES · 车间执行系统</h1>
+  <nav>
+    <button class="active" data-tab="orders">工单管理</button>
+    <button data-tab="report">报工录入</button>
+    <button data-tab="dashboard">进度看板</button>
+    <button data-tab="cost">成本与线平衡</button>
+    <button data-tab="finance">业财融合</button>
+    <button data-tab="material">物料防呆</button>
+    <button data-tab="erp">ERP 接入</button>
+  </nav>
+</header>
+
+<main>
+<section id="tab-orders" class="active">
+  <div class="card">
+    <h2>数据来源</h2>
+    <div class="row">
+      <label>选择数据源
+        <select id="dataSource" onchange="onDataSourceChange()">
+          <option value="excel">Excel 导入（当前）</option>
+          <option value="erp">金蝶 K3Cloud ERP</option>
+          <option value="zhpai">智排系统（待接口）</option>
+        </select>
+      </label>
+      <span id="sourceMsg" class="msg"></span>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Excel 导入工单与工序</h2>
+    <div class="row">
+      <input type="file" id="excelFile" accept=".xlsx" />
+      <button class="primary" onclick="importExcel()">导入 Excel</button>
+      <span id="importMsg" class="msg"></span>
+    </div>
+    <div class="hint">使用仓库中的 templates/MES工单导入模板.xlsx；导入时按 K3Cloud生产订单号 去重。</div>
+  </div>
+
+  <div class="card">
+    <h2>工单列表</h2>
+    <div class="row" style="margin-bottom:12px">
+      <select id="statusFilter" onchange="loadOrders()">
+        <option value="">全部状态</option>
+        <option>待生产</option><option>生产中</option><option>已完工</option><option>暂停</option>
+      </select>
+      <input id="keyword" placeholder="搜索工单号 / 产品" onkeydown="if(event.key==='Enter')loadOrders()" />
+      <button class="ghost" onclick="loadOrders()">查询</button>
+    </div>
+    <table>
+      <thead><tr><th>工单号</th><th>K3单号</th><th>产品</th><th>计划数量</th><th>状态</th><th>车间</th><th>交期</th></tr></thead>
+      <tbody id="orderRows"></tbody>
+    </table>
+  </div>
+
+  <div class="card" id="detailCard" style="display:none">
+    <h2 id="detailTitle">工单详情</h2>
+    <div class="detail-grid">
+      <div><h3>工序</h3><table><thead><tr><th>序号</th><th>工序</th><th>标准工时</th><th>计件单价</th></tr></thead><tbody id="opRows"></tbody></table></div>
+      <div><h3>报工记录</h3><table><thead><tr><th>员工</th><th>工序</th><th>数量</th><th>合格</th><th>时间</th></tr></thead><tbody id="reportRows"></tbody></table></div>
+    </div>
+  </div>
+</section>
+
+<section id="tab-report">
+  <div class="card">
+    <h2>手动报工录入</h2>
+    <div class="row" style="margin-bottom:12px">
+      <input id="orderLookup" placeholder="输入工单号 / K3单号后按回车" style="min-width:260px" onkeydown="if(event.key==='Enter')lookupOrder()" />
+      <button class="ghost" onclick="lookupOrder()">查找工单</button>
+      <span id="lookupMsg" class="msg"></span>
+    </div>
+    <div class="row">
+      <label>工单 <select id="reportOrder" onchange="loadOperations()"></select></label>
+      <label>工序 <select id="reportOperation"></select></label>
+      <label>员工 <select id="reportEmployee"></select></label>
+    </div>
+    <div class="row" style="margin-top:14px">
+      <label>报工数量 <input id="reportQty" type="number" min="1" value="10" /></label>
+      <label>合格数量 <input id="reportOk" type="number" min="0" value="10" /></label>
+      <label>不良数量 <input id="reportDefect" type="number" min="0" value="0" /></label>
+      <button class="primary" onclick="submitReport()">提交报工</button>
+      <span id="reportMsg" class="msg"></span>
+    </div>
+    <div class="hint">不用扫码：输入工单号查找，或从下拉框选择。合格数量 + 不良数量必须等于报工数量，提交后工单状态自动流转。</div>
+  </div>
+</section>
+
+<section id="tab-dashboard">
+  <div class="kpis" id="kpis"></div>
+  <div class="card" style="margin-top:18px">
+    <h2>工单进度</h2>
+    <table><thead><tr><th>工单号</th><th>状态</th><th>计划</th><th>已报</th><th>合格</th><th>完成率</th></tr></thead><tbody id="progressRows"></tbody></table>
+  </div>
+  <div class="card">
+    <h2>员工业绩与计件工资</h2>
+    <table><thead><tr><th>工号</th><th>姓名</th><th>班组</th><th>合格产量</th><th>计件工资</th></tr></thead><tbody id="employeeRows"></tbody></table>
+  </div>
+</section>
+
+<section id="tab-cost">
+  <div class="card">
+    <h2>班组长填报（数据自动生成）</h2>
+    <div class="row">
+      <label>填报日期 <input type="date" id="fillDate" /></label>
+      <label>班组长 <input id="fillReporter" placeholder="姓名" /></label>
+    </div>
+
+    <h3 style="font-size:13px;margin:16px 0 8px">人工成本日报</h3>
+    <div class="row">
+      <label>产品族 <select id="fillProductLine"><option>浴室镜</option><option>镜柜</option><option>穿衣镜</option></select></label>
+      <label>车间 <input id="fillWorkshop" value="总装车间" /></label>
+      <label>入库数 <input id="fillOutput" type="number" min="0" value="0" oninput="previewCost()" /></label>
+      <label>出勤人数 <input id="fillAttendance" type="number" min="0" step="0.1" value="0" oninput="previewCost()" /></label>
+      <label>人均工时 <input id="fillHoursPer" type="number" min="0" step="0.1" value="8" oninput="previewCost()" /></label>
+      <label>产值（元） <input id="fillValue" type="number" min="0" value="0" oninput="previewCost()" /></label>
+      <button class="primary" onclick="submitCostDaily()">保存成本日报</button>
+      <span id="fillCostMsg" class="msg"></span>
+    </div>
+    <div id="costPreview" class="hint">自动计算：总工时、单件人工成本、UPPH、万元产值人工成本</div>
+
+    <h3 style="font-size:13px;margin:16px 0 8px">线平衡日报</h3>
+    <div class="row">
+      <label>产线 <select id="fillLine"><option>组装线</option><option>包装1线</option><option>包装2线</option><option>华住线</option><option>镜柜线</option></select></label>
+      <label>完成数量 <input id="fillBalanceOutput" type="number" min="0" value="0" oninput="previewBalance()" /></label>
+      <label>单件标准工时（秒） <input id="fillStdHours" type="number" min="0" value="0" oninput="previewBalance()" /></label>
+      <label>投入工时（H） <input id="fillLaborHours" type="number" min="0" step="0.1" value="0" oninput="previewBalance()" /></label>
+      <button class="primary" onclick="submitBalanceDaily()">保存线平衡</button>
+      <span id="fillBalanceMsg" class="msg"></span>
+    </div>
+    <div id="balancePreview" class="hint">自动计算：平衡率 = 完成数量 × 标准工时 ÷ (3600 × 投入工时) × 100%</div>
+  </div>
+
+  <div class="card">
+    <h2>考勤机数据导入（自动带出人数与工时）</h2>
+    <div class="row">
+      <input type="file" id="attendanceFile" accept=".xlsx,.csv" />
+      <button class="primary" onclick="importAttendance()">解析考勤表</button>
+      <span id="attendanceMsg" class="msg"></span>
+    </div>
+    <div class="hint">支持考勤软件导出的 Excel/CSV，需包含「日期、工号、工时」或「日期、工号、上班时间、下班时间」。解析后点对应日期的「应用到填报」，避免班组长手填出错。</div>
+    <div id="attendanceRows" style="margin-top:12px"></div>
+  </div>
+
+  <div class="card">
+    <h2>导入生产成本记录表</h2>
+    <div class="row">
+      <input type="file" id="costFile" accept=".xlsx" />
+      <button class="primary" onclick="importCost()">导入成本表</button>
+      <span id="costMsg" class="msg"></span>
+    </div>
+    <div class="hint">使用桌面上的「生产成本记录表xlsx.xlsx」。系统读取「汇总表」计算单件人工成本/UPPH，读取「产线线平衡」获取各线当日平衡率。</div>
+  </div>
+  <div class="card">
+    <h2>人工成本（按产品族）</h2>
+    <table><thead><tr><th>日期</th><th>产品族</th><th>入库数</th><th>出勤人数</th><th>总工时</th><th>单件人工成本</th><th>UPPH</th><th>万元产值人工成本</th></tr></thead><tbody id="costRows"></tbody></table>
+  </div>
+  <div class="card">
+    <h2>线平衡率（按产线）</h2>
+    <table><thead><tr><th>日期</th><th>产线</th><th>完成数量</th><th>投入工时</th><th>平衡率</th></tr></thead><tbody id="balanceRows"></tbody></table>
+  </div>
+</section>
+
+<section id="tab-finance">
+  <div class="card">
+    <h2>按产品型号的实际人工成本</h2>
+    <div class="hint">计算口径：实际人工成本 =（投入工时 + 维修/返工工时）× ¥22/H。按产品编码作为财务成本对象，按实际完成数量加权汇总单品实际单价，并与标准单价对比。</div>
+    <div class="row" style="margin-top:12px">
+      <label>产品型号 <input id="finModel" placeholder="模糊搜索" /></label>
+      <label>产品编码 <input id="finCode" placeholder="模糊搜索" /></label>
+      <label>线别 <input id="finLine" placeholder="模糊搜索" /></label>
+      <label>订单号 <input id="finOrder" placeholder="模糊搜索" /></label>
+    </div>
+    <div class="row" style="margin-top:12px">
+      <label>开始日期 <input id="finStart" type="date" /></label>
+      <label>结束日期 <input id="finEnd" type="date" /></label>
+      <button class="primary" onclick="loadFinance()">查询</button>
+      <button onclick="exportFinance()">导出财务对账 CSV</button>
+      <span id="finMsg" class="msg"></span>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>型号成本汇总</h2>
+    <div id="finKpis" class="kpis"></div>
+    <table>
+      <thead><tr><th>产品型号</th><th>成本对象(编码数)</th><th>完成数量</th><th>总工时</th><th>人工成本</th><th>实际单价</th><th>标准单价</th><th>单价差异</th><th>成本差异</th><th>UPPH</th></tr></thead>
+      <tbody id="finRows"></tbody>
+    </table>
+  </div>
+
+  <div class="card">
+    <h2>业财融合对账口径</h2>
+    <div class="hint">
+      1）车间报工与产线日报提供实际工时、实际完成数量；2）MES 按型号归集并计算实际人工成本；
+      3）标准成本来自标准工时/报价口径，差异用于财务分析；4）导出的 CSV 可按产品编码挂接 K3Cloud 成本对象或导入核算底稿。
+    </div>
+  </div>
+</section>
+
+<section id="tab-material">
+  <div class="card">
+    <h2>物料平衡防呆</h2>
+    <div class="row">
+      <label>工单 <select id="materialOrder" onchange="loadOperationsForMaterial()"></select></label>
+      <label>工序 <select id="materialOperation" onchange="onMaterialOperationChange()"></select></label>
+    </div>
+    <div class="hint">平衡公式：领料 + 补料 = 退料 + 合格 + 不良 + 报废 + 未完成。差异不为 0 时禁止提交。</div>
+  </div>
+
+  <div class="card" id="materialBalanceCard">
+    <h2>当前平衡状态</h2>
+    <div id="materialSummary" class="kpis"></div>
+    <div id="materialDiff" class="hint" style="margin-top:12px"></div>
+  </div>
+
+  <div class="card">
+    <h2>新增物料明细（可多条，整组校验）</h2>
+    <div class="row">
+      <label>类型 <select id="materialType">
+        <option>领料</option><option>补料</option><option>退料</option><option>报废</option><option>未完成</option>
+      </select></label>
+      <label>数量 <input id="materialQty" type="number" min="0" step="1" value="0" /></label>
+      <label>原因 <input id="materialReason" placeholder="如：来料不良退料" /></label>
+      <label>操作人 <input id="materialOperator" placeholder="姓名" /></label>
+      <button onclick="addMaterialDraft()">加入明细</button>
+    </div>
+    <table style="margin-top:12px"><thead><tr><th>类型</th><th>数量</th><th>原因</th><th>操作人</th><th>操作</th></tr></thead><tbody id="materialDraftRows"></tbody></table>
+    <div class="row" style="margin-top:12px">
+      <button class="primary" onclick="submitMaterial()">提交整组并校验平衡</button>
+      <button onclick="clearMaterialDraft()">清空明细</button>
+      <span id="materialMsg" class="msg"></span>
+    </div>
+    <div class="hint">示例：追补领料 5 件并把其中 5 件登记为报废，要把两条明细一起加入后提交；只提交其中一条会被拦截。</div>
+  </div>
+
+  <div class="card">
+    <h2>物料流水</h2>
+    <table><thead><tr><th>时间</th><th>类型</th><th>数量</th><th>原因</th><th>操作人</th></tr></thead><tbody id="materialRows"></tbody></table>
+  </div>
+</section>
+
+<section id="tab-erp">
+  <div class="card">
+    <h2>外部系统接入配置</h2>
+    <div class="row">
+      <label>服务地址 <input id="erpBase" placeholder="http://121.36.213.44" style="min-width:220px" /></label>
+      <label>账套ID <input id="erpAcct" placeholder="格立光电" /></label>
+      <label>用户名 <input id="erpUser" placeholder="qaai01" /></label>
+      <label>密码 <input id="erpPassword" type="password" placeholder="本地保存" /></label>
+      <label>语言 <input id="erpLcid" type="number" value="2052" /></label>
+    </div>
+    <div class="row" style="margin-top:12px">
+      <label>表单ID <input id="erpForm" value="PRD_MO" /></label>
+      <label>字段 <input id="erpFields" style="min-width:420px" /></label>
+      <label>最大条数 <input id="erpLimit" type="number" value="100" /></label>
+    </div>
+    <div class="row" style="margin-top:14px">
+      <button class="primary" onclick="saveErpConfig()">保存配置</button>
+      <button class="ghost" onclick="testErp()">测试连接</button>
+      <button class="ghost" onclick="importErp()">从 ERP 导入工单</button>
+      <span id="erpMsg" class="msg"></span>
+    </div>
+    <div class="hint">密码只保存在本机 app/config/erp.json（不会提交到 GitHub），请不要发到聊天里。智排系统接入方式与此处相同，拿到接口地址后可直接扩展。</div>
+  </div>
+</section>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+
+async function api(url, options = {}) {
+  const res = await fetch(url, options);
+  if (!res.ok) {
+    let text = await res.text();
+    try { text = JSON.parse(text).detail || text; } catch (e) {}
+    throw new Error(text);
+  }
+  return res.json();
+}
+
+function setMsg(id, text, ok = true) {
+  const el = $(id);
+  el.textContent = text;
+  el.className = 'msg ' + (ok ? 'ok' : 'err');
+}
+
+function switchTab(tab) {
+  document.querySelectorAll('nav button').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
+  document.querySelectorAll('main section').forEach(s => s.classList.toggle('active', s.id === 'tab-' + tab));
+}
+document.querySelectorAll('nav button').forEach(b => b.addEventListener('click', () => switchTab(b.dataset.tab)));
+
+function onDataSourceChange() {
+  const value = $('dataSource').value;
+  if (value === 'erp') {
+    switchTab('erp');
+    setMsg('sourceMsg', '已切换到 ERP 接入配置');
+  } else if (value === 'zhpai') {
+    setMsg('sourceMsg', '智排系统需要接口文档或导出样例，暂未接入', false);
+  } else {
+    setMsg('sourceMsg', '当前使用 Excel 导入');
+  }
+}
+
+function lookupOrder() {
+  const keyword = $('orderLookup').value.trim().toLowerCase();
+  if (!keyword) return setMsg('lookupMsg', '请输入工单号或 K3单号', false);
+  const select = $('reportOrder');
+  const options = Array.from(select.options);
+  const hit = options.find(o => o.textContent.toLowerCase().includes(keyword));
+  if (!hit) return setMsg('lookupMsg', '未找到匹配工单，可先在工单管理导入', false);
+  select.value = hit.value;
+  loadOperations();
+  setMsg('lookupMsg', `已找到：${hit.textContent}`);
+}
+
+function applyErpConfig(c) {
+  $('erpBase').value = c.base_url || '';
+  $('erpAcct').value = c.acct_id || '';
+  $('erpUser').value = c.username || '';
+  $('erpPassword').value = '';
+  $('erpPassword').placeholder = c.password ? '已保存（留空表示不修改）' : '本地保存';
+  $('erpLcid').value = c.lcid || 2052;
+  $('erpForm').value = c.form_id || 'PRD_MO';
+  $('erpFields').value = c.field_keys || '';
+  $('erpLimit').value = c.top_row_count || 100;
+}
+
+async function loadErpConfig() {
+  try { applyErpConfig(await api('/api/erp/config')); } catch (e) {}
+}
+
+async function saveErpConfig() {
+  const payload = {
+    base_url: $('erpBase').value.trim(),
+    acct_id: $('erpAcct').value.trim(),
+    username: $('erpUser').value.trim(),
+    lcid: Number($('erpLcid').value || 2052),
+    form_id: $('erpForm').value.trim(),
+    field_keys: $('erpFields').value.trim(),
+    top_row_count: Number($('erpLimit').value || 100),
+  };
+  if ($('erpPassword').value) payload.password = $('erpPassword').value;
+  try {
+    await api('/api/erp/config', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(payload) });
+    setMsg('erpMsg', '配置已保存到本机');
+    $('erpPassword').value = '';
+    await loadErpConfig();
+  } catch (e) { setMsg('erpMsg', '保存失败：' + e.message, false); }
+}
+
+async function testErp() {
+  try {
+    const r = await api('/api/erp/test', { method: 'POST' });
+    setMsg('erpMsg', r.message);
+  } catch (e) { setMsg('erpMsg', '连接失败：' + e.message, false); }
+}
+
+async function importErp() {
+  try {
+    const r = await api('/api/erp/import', { method: 'POST' });
+    setMsg('erpMsg', `ERP 导入完成：新增 ${r.imported}，更新 ${r.updated}，跳过 ${r.skipped}`);
+    await loadAll();
+  } catch (e) { setMsg('erpMsg', '导入失败：' + e.message, false); }
+}
+
+async function importExcel() {
+  const file = $('excelFile').files[0];
+  if (!file) return setMsg('importMsg', '请先选择 Excel 文件', false);
+  const fd = new FormData();
+  fd.append('file', file);
+  try {
+    const r = await api('/api/import', { method: 'POST', body: fd });
+    setMsg('importMsg', `导入成功：新增工单 ${r.orders}，工序 ${r.operations}，跳过 ${r.skipped}`);
+    await loadAll();
+  } catch (e) { setMsg('importMsg', '导入失败：' + e.message, false); }
+}
+
+async function loadOrders() {
+  const status = $('statusFilter').value;
+  const keyword = $('keyword').value.trim();
+  const qs = new URLSearchParams();
+  if (status) qs.set('status', status);
+  if (keyword) qs.set('keyword', keyword);
+  const orders = await api('/api/work-orders?' + qs.toString());
+  $('orderRows').innerHTML = orders.map(o => `
+    <tr class="clickable" onclick="loadDetail(${o.id},'${o.order_no}')">
+      <td>${o.order_no}</td><td>${o.k3_order_no || '-'}</td><td>${o.material_name || o.material_code || '-'}</td>
+      <td>${o.plan_qty}</td><td><span class="badge ${o.status}">${o.status}</span></td>
+      <td>${o.workshop || '-'}</td><td>${o.plan_end || '-'}</td>
+    </tr>`).join('') || '<tr><td colspan="7">暂无工单，请先导入 Excel</td></tr>';
+  $('reportOrder').innerHTML = orders.map(o => `<option value="${o.id}">${o.order_no} · ${o.material_name || ''}</option>`).join('');
+  await loadOperations();
+}
+
+async function loadDetail(id, orderNo) {
+  const o = await api('/api/work-orders/' + id);
+  $('detailCard').style.display = 'block';
+  $('detailTitle').textContent = `工单详情：${orderNo} · ${o.status}`;
+  $('opRows').innerHTML = o.operations.map(op => `<tr><td>${op.op_no}</td><td>${op.op_name}</td><td>${op.std_minutes}</td><td>¥${op.piece_price}</td></tr>`).join('');
+  $('reportRows').innerHTML = o.reports.map(r => `<tr><td>${r.emp_name}</td><td>${r.op_name}</td><td>${r.quantity}</td><td>${r.ok_qty}</td><td>${r.reported_at.slice(5,16)}</td></tr>`).join('') || '<tr><td colspan="5">暂无报工</td></tr>';
+}
+
+async function loadEmployees() {
+  const employees = await api('/api/employees');
+  $('reportEmployee').innerHTML = employees.map(e => `<option value="${e.emp_no}">${e.emp_no} · ${e.name}</option>`).join('');
+}
+
+async function loadOperations() {
+  const id = $('reportOrder').value;
+  if (!id) { $('reportOperation').innerHTML = ''; return; }
+  const o = await api('/api/work-orders/' + id);
+  $('reportOperation').innerHTML = o.operations.map(op => `<option value="${op.id}">${op.op_no} · ${op.op_name}</option>`).join('');
+}
+
+async function submitReport() {
+  const payload = {
+    work_order_id: Number($('reportOrder').value),
+    operation_id: Number($('reportOperation').value),
+    emp_no: $('reportEmployee').value,
+    quantity: Number($('reportQty').value),
+    ok_qty: Number($('reportOk').value),
+    defect_qty: Number($('reportDefect').value)
+  };
+  try {
+    const r = await api('/api/reports', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(payload) });
+    setMsg('reportMsg', `报工成功，工单状态：${r.order_status}`);
+    await loadAll();
+  } catch (e) { setMsg('reportMsg', '报工失败：' + e.message, false); }
+}
+
+function previewCost() {
+  const qty = Number($('fillOutput').value || 0);
+  const attendance = Number($('fillAttendance').value || 0);
+  const hoursPer = Number($('fillHoursPer').value || 0);
+  const value = Number($('fillValue').value || 0);
+  const hours = attendance * hoursPer;
+  const cost = qty > 0 ? hours * 22 / qty : 0;
+  const upph = hours > 0 ? qty / hours : 0;
+  const cost10k = value > 0 ? hours * 22 / value * 10000 : 0;
+  $('costPreview').textContent = `自动计算：总工时 ${hours.toFixed(1)} H · 单件人工成本 ¥${cost.toFixed(2)} · UPPH ${upph.toFixed(2)} · 万元产值人工成本 ¥${cost10k.toFixed(2)}`;
+}
+
+function previewBalance() {
+  const qty = Number($('fillBalanceOutput').value || 0);
+  const std = Number($('fillStdHours').value || 0);
+  const hours = Number($('fillLaborHours').value || 0);
+  const rate = std > 0 && hours > 0 ? qty * std / (3600 * hours) * 100 : 0;
+  $('balancePreview').textContent = `自动计算：平衡率 ${rate.toFixed(2)}%（公式：完成数量 × 标准工时 ÷ 3600 ÷ 投入工时 × 100）`;
+}
+
+async function submitCostDaily() {
+  const payload = {
+    work_date: $('fillDate').value,
+    reporter: $('fillReporter').value.trim(),
+    product_line: $('fillProductLine').value,
+    workshop: $('fillWorkshop').value.trim(),
+    output_qty: Number($('fillOutput').value || 0),
+    attendance: Number($('fillAttendance').value || 0),
+    hours_per_person: Number($('fillHoursPer').value || 0),
+    output_value: Number($('fillValue').value || 0)
+  };
+  if (payload.attendance < 0 || payload.attendance > 500) return setMsg('fillCostMsg', '出勤人数应在 0~500 之间', false);
+  if (payload.hours_per_person < 0 || payload.hours_per_person > 24) return setMsg('fillCostMsg', '人均工时应在 0~24 小时之间', false);
+  if (payload.output_qty < 0 || payload.output_value < 0) return setMsg('fillCostMsg', '入库数和产值不能为负数', false);
+  if (payload.hours_per_person > 0 && (payload.hours_per_person < 6 || payload.hours_per_person > 12)) {
+    if (!confirm(`人均工时为 ${payload.hours_per_person} 小时，明显偏离正常班次，确认无误吗？`)) return;
+  }
+  if (!payload.reporter) return setMsg('fillCostMsg', '请填写班组长姓名', false);
+  try {
+    const r = await api('/api/cost/daily', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(payload) });
+    setMsg('fillCostMsg', `已保存：单件成本 ¥${r.labor_cost_per_unit}`);
+    await loadAll();
+  } catch (e) { setMsg('fillCostMsg', '保存失败：' + e.message, false); }
+}
+
+async function submitBalanceDaily() {
+  const payload = {
+    work_date: $('fillDate').value,
+    reporter: $('fillReporter').value.trim(),
+    line_name: $('fillLine').value,
+    output_qty: Number($('fillBalanceOutput').value || 0),
+    std_hours: Number($('fillStdHours').value || 0),
+    labor_hours: Number($('fillLaborHours').value || 0)
+  };
+  if (payload.output_qty < 0 || payload.std_hours < 0 || payload.labor_hours < 0) return setMsg('fillBalanceMsg', '数量、工时和工时不能为负数', false);
+  if (payload.std_hours > 86400 || payload.labor_hours > 10000) return setMsg('fillBalanceMsg', '数值超出合理范围，请检查', false);
+  if (!payload.reporter) return setMsg('fillBalanceMsg', '请填写班组长姓名', false);
+  try {
+    const r = await api('/api/cost/balance', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(payload) });
+    setMsg('fillBalanceMsg', `已保存：平衡率 ${r.balance_rate}%`);
+    await loadAll();
+  } catch (e) { setMsg('fillBalanceMsg', '保存失败：' + e.message, false); }
+}
+
+async function loadMaterialOrders() {
+  const orders = await api('/api/work-orders');
+  $('materialOrder').innerHTML = orders.map(o => `<option value="${o.id}">${o.order_no} · ${o.material_name || ''}</option>`).join('');
+  await loadOperationsForMaterial();
+}
+
+function onMaterialOperationChange() {
+  clearMaterialDraft();
+  loadMaterial();
+}
+
+async function loadOperationsForMaterial() {
+  clearMaterialDraft();
+  const id = $('materialOrder').value;
+  if (!id) return;
+  const o = await api('/api/work-orders/' + id);
+  $('materialOperation').innerHTML = o.operations.map(op => `<option value="${op.id}">${op.op_no} · ${op.op_name}</option>`).join('');
+  await loadMaterial();
+}
+
+async function loadMaterial() {
+  const workOrderId = $('materialOrder').value;
+  const operationId = $('materialOperation').value;
+  if (!workOrderId || !operationId) return;
+  const [b, tx] = await Promise.all([
+    api(`/api/material/balance?work_order_id=${workOrderId}&operation_id=${operationId}`),
+    api(`/api/material/transactions?work_order_id=${workOrderId}&operation_id=${operationId}`)
+  ]);
+  $('materialSummary').innerHTML = `
+    <div class="kpi"><div class="label">领料</div><div class="value">${b.issue}</div></div>
+    <div class="kpi"><div class="label">补料</div><div class="value">${b.replenish}</div></div>
+    <div class="kpi"><div class="label">退料</div><div class="value">${b.returns}</div></div>
+    <div class="kpi"><div class="label">合格</div><div class="value">${b.good}</div></div>
+    <div class="kpi"><div class="label">不良</div><div class="value">${b.defect}</div></div>
+    <div class="kpi"><div class="label">报废</div><div class="value">${b.scrap}</div></div>
+    <div class="kpi"><div class="label">未完成</div><div class="value">${b.wip}</div></div>
+    <div class="kpi"><div class="label">投入合计</div><div class="value">${b.input_total}</div></div>
+    <div class="kpi"><div class="label">去向合计</div><div class="value">${b.output_total}</div></div>`;
+  $('materialDiff').textContent = b.balanced
+    ? `数据已平衡：投入 ${b.input_total} = 去向 ${b.output_total}，可以提交新记录。`
+    : `数据不平衡：投入 ${b.input_total}，去向 ${b.output_total}，差异 ${b.diff}。请先补录对应数量，否则无法提交。`;
+  $('materialDiff').style.color = b.balanced ? 'var(--green)' : 'var(--danger)';
+  $('materialRows').innerHTML = tx.map(t => `
+    <tr><td>${t.created_at.slice(5,16)}</td><td>${t.tx_type}</td><td>${t.quantity}</td>
+    <td>${t.reason || '-'}</td><td>${t.operator || '-'}</td></tr>`).join('') || '<tr><td colspan="5">暂无物料记录</td></tr>';
+}
+
+let materialDraft = [];
+
+function renderMaterialDraft() {
+  $('materialDraftRows').innerHTML = materialDraft.map((item, i) => `
+    <tr><td>${item.tx_type}</td><td>${item.quantity}</td><td>${item.reason || '-'}</td><td>${item.operator || '-'}</td>
+    <td><button onclick="removeMaterialDraft(${i})">删除</button></td></tr>`).join('') || '<tr><td colspan="5">暂无待提交明细</td></tr>';
+}
+
+function addMaterialDraft() {
+  const quantity = Number($('materialQty').value || 0);
+  if (!(quantity > 0)) return setMsg('materialMsg', '数量必须大于 0', false);
+  materialDraft.push({
+    tx_type: $('materialType').value,
+    quantity,
+    reason: $('materialReason').value.trim(),
+    operator: $('materialOperator').value.trim()
+  });
+  $('materialQty').value = 0;
+  $('materialReason').value = '';
+  renderMaterialDraft();
+  setMsg('materialMsg', `已加入 ${materialDraft.length} 条明细`);
+}
+
+function removeMaterialDraft(index) {
+  materialDraft.splice(index, 1);
+  renderMaterialDraft();
+}
+
+function clearMaterialDraft() {
+  materialDraft = [];
+  renderMaterialDraft();
+  setMsg('materialMsg', '');
+}
+
+async function submitMaterial() {
+  if (!materialDraft.length) return setMsg('materialMsg', '请先加入至少一条物料明细', false);
+  const payload = {
+    work_order_id: Number($('materialOrder').value),
+    operation_id: Number($('materialOperation').value),
+    items: materialDraft
+  };
+  try {
+    const r = await api('/api/material/transactions', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(payload) });
+    setMsg('materialMsg', r.message);
+    clearMaterialDraft();
+    await loadMaterial();
+  } catch (e) { setMsg('materialMsg', '提交失败：' + e.message, false); }
+}
+
+let attendanceData = [];
+
+async function importAttendance() {
+  const file = $('attendanceFile').files[0];
+  if (!file) return setMsg('attendanceMsg', '请先选择考勤表', false);
+  const fd = new FormData();
+  fd.append('file', file);
+  try {
+    const r = await api('/api/attendance/import', { method: 'POST', body: fd });
+    attendanceData = r.rows;
+    $('attendanceRows').innerHTML = attendanceData.map((row, i) => `
+      <div class="row" style="padding:6px 0;border-bottom:1px solid var(--border)">
+        <span style="min-width:110px">${row.work_date}</span>
+        <span>出勤 ${row.attendance} 人</span>
+        <span>平均 ${row.avg_hours} 小时</span>
+        <button class="ghost" onclick="applyAttendance(${i})">应用到填报</button>
+      </div>`).join('') || '<div class="hint">未解析到有效考勤记录</div>';
+    setMsg('attendanceMsg', `解析到 ${attendanceData.length} 天考勤数据`);
+  } catch (e) { setMsg('attendanceMsg', '解析失败：' + e.message, false); }
+}
+
+function applyAttendance(index) {
+  const row = attendanceData[index];
+  if (!row) return;
+  $('fillDate').value = row.work_date;
+  $('fillAttendance').value = row.attendance;
+  $('fillHoursPer').value = row.avg_hours;
+  previewCost();
+  setMsg('attendanceMsg', `已应用 ${row.work_date}：出勤 ${row.attendance} 人，人均 ${row.avg_hours} 小时`);
+}
+
+async function importCost() {
+  const file = $('costFile').files[0];
+  if (!file) return setMsg('costMsg', '请先选择成本表 Excel 文件', false);
+  const fd = new FormData();
+  fd.append('file', file);
+  try {
+    const r = await api('/api/cost/import', { method: 'POST', body: fd });
+    setMsg('costMsg', `导入成功：成本 ${r.cost_rows} 行，线平衡 ${r.balance_rows} 行`);
+    await loadAll();
+  } catch (e) { setMsg('costMsg', '导入失败：' + e.message, false); }
+}
+
+async function loadCost() {
+  const c = await api('/api/cost/summary');
+  $('costRows').innerHTML = c.cost_rows.map(r => `
+    <tr><td>${r.work_date}</td><td>${r.product_line}</td><td>${r.output_qty}</td>
+    <td>${r.attendance}</td><td>${r.total_hours}</td><td>¥${Number(r.labor_cost_per_unit).toFixed(2)}</td>
+    <td>${Number(r.upph).toFixed(2)}</td><td>¥${Number(r.labor_cost_per_10k).toFixed(2)}</td></tr>`).join('') || '<tr><td colspan="8">暂无数据，请先导入成本表</td></tr>';
+  $('balanceRows').innerHTML = c.balance_rows.map(r => `
+    <tr><td>${r.work_date}</td><td>${r.line_name}</td><td>${r.output_qty}</td>
+    <td>${r.labor_hours}</td><td>${Number(r.balance_rate).toFixed(2)}%</td></tr>`).join('') || '<tr><td colspan="5">暂无数据，请先导入成本表</td></tr>';
+}
+
+async function loadDashboard() {
+  const [d, c] = await Promise.all([api('/api/dashboard'), api('/api/cost/summary')]);
+  const t = d.totals;
+  $('kpis').innerHTML = `
+    <div class="kpi"><div class="label">工单数</div><div class="value">${t.orders}</div></div>
+    <div class="kpi"><div class="label">计划总量</div><div class="value">${t.plan_qty}</div></div>
+    <div class="kpi"><div class="label">合格产量</div><div class="value">${t.ok_qty}</div></div>
+    <div class="kpi"><div class="label">不良数量</div><div class="value">${t.defect_qty}</div></div>
+    <div class="kpi"><div class="label">计件工资</div><div class="value">¥${t.wage}</div></div>
+    <div class="kpi"><div class="label">平均单件人工成本</div><div class="value">¥${c.avg_labor_cost}</div></div>
+    <div class="kpi"><div class="label">平均线平衡率</div><div class="value">${c.avg_balance_rate}%</div></div>
+    <div class="kpi"><div class="label">工单状态</div><div class="value" style="font-size:13px">${Object.entries(d.status_counts).map(([k,v])=>`${k} ${v}`).join(' · ')}</div></div>`;
+  $('progressRows').innerHTML = d.progress.map(p => `
+    <tr><td>${p.order_no}</td><td><span class="badge ${p.status}">${p.status}</span></td>
+    <td>${p.plan_qty}</td><td>${p.reported_qty}</td><td>${p.ok_qty}</td>
+    <td><div class="bar"><div style="width:${Math.min(p.progress_pct,100)}%"></div></div>${p.progress_pct}%</td></tr>`).join('');
+  $('employeeRows').innerHTML = d.employees.map(e => `<tr><td>${e.emp_no}</td><td>${e.name}</td><td>${e.team || '-'}</td><td>${e.ok_qty}</td><td>¥${Number(e.wage).toFixed(2)}</td></tr>`).join('');
+}
+
+function financeQuery() {
+  const params = new URLSearchParams({
+    product_model: $('finModel').value.trim(),
+    product_code: $('finCode').value.trim(),
+    line_name: $('finLine').value.trim(),
+    order_no: $('finOrder').value.trim(),
+    start_date: $('finStart').value,
+    end_date: $('finEnd').value
+  });
+  return params.toString();
+}
+
+async function loadFinance() {
+  try {
+    const rows = await api('/api/cost/models?' + financeQuery());
+    const totalCost = rows.reduce((s, r) => s + r.total_cost, 0);
+    const totalQty = rows.reduce((s, r) => s + r.output_qty, 0);
+    const totalHours = rows.reduce((s, r) => s + r.total_hours, 0);
+    const weightedDiff = totalQty > 0
+      ? rows.reduce((s, r) => s + r.unit_cost_diff * r.output_qty, 0) / totalQty
+      : 0;
+    $('finKpis').innerHTML = `
+      <div class="kpi"><div class="label">型号数</div><div class="value">${rows.length}</div></div>
+      <div class="kpi"><div class="label">完成数量</div><div class="value">${totalQty.toFixed(0)}</div></div>
+      <div class="kpi"><div class="label">总工时</div><div class="value">${totalHours.toFixed(1)}</div></div>
+      <div class="kpi"><div class="label">实际人工成本</div><div class="value">¥${totalCost.toFixed(2)}</div></div>
+      <div class="kpi"><div class="label">加权单价差异</div><div class="value" style="color:${weightedDiff > 0 ? 'var(--danger)' : 'var(--green)'}">¥${weightedDiff.toFixed(2)}</div></div>`;
+    $('finRows').innerHTML = rows.map(r => `
+      <tr>
+        <td>${r.product_model}</td><td>${r.product_code || '-'}${r.code_count > 1 ? ' (' + r.code_count + ')' : ''}</td>
+        <td>${r.output_qty}</td><td>${r.total_hours}</td>
+        <td>¥${r.total_cost}</td><td>¥${r.actual_unit_cost}</td>
+        <td>¥${r.std_unit_cost}</td>
+        <td style="color:${r.unit_cost_diff > 0 ? 'var(--danger)' : 'var(--green)'}">¥${r.unit_cost_diff}</td>
+        <td style="color:${r.total_cost_diff > 0 ? 'var(--danger)' : 'var(--green)'}">¥${r.total_cost_diff}</td>
+        <td>${r.upph}</td>
+      </tr>`).join('') || '<tr><td colspan="10">暂无型号成本数据，请先导入生产成本记录表</td></tr>';
+    setMsg('finMsg', `已加载 ${rows.length} 个产品型号`);
+  } catch (e) { setMsg('finMsg', '查询失败：' + e.message, false); }
+}
+
+function exportFinance() {
+  window.location.href = '/api/cost/export?' + financeQuery();
+  setMsg('finMsg', '已生成财务对账 CSV');
+}
+
+async function loadAll() {
+  if (!$('fillDate').value) $('fillDate').value = new Date().toISOString().slice(0, 10);
+  previewCost();
+  previewBalance();
+  await loadOrders();
+  await loadEmployees();
+  await loadCost();
+  await loadFinance();
+  await loadMaterialOrders();
+  await loadDashboard();
+  await loadErpConfig();
+}
+loadAll().catch(e => console.error(e));
+</script>
+</body>
+</html>
