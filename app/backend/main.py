@@ -12,6 +12,8 @@ from . import erp
 from . import cost
 from . import attendance
 from . import material
+from . import quality
+from . import inventory
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 FRONTEND_DIR = BASE_DIR / "frontend"
@@ -19,6 +21,7 @@ FRONTEND_DIR = BASE_DIR / "frontend"
 app = FastAPI(title="轻量 MES MVP", version="0.1.0")
 app.mount("/static", StaticFiles(directory=FRONTEND_DIR), name="static")
 INDEX_HTML = (FRONTEND_DIR / "index.html").read_text(encoding="utf-8")
+MOBILE_HTML = (FRONTEND_DIR / "mobile.html").read_text(encoding="utf-8")
 
 
 def rows_to_dicts(rows):
@@ -36,6 +39,11 @@ def fmt_value(value):
 @app.get("/")
 def index():
     return HTMLResponse(INDEX_HTML)
+
+
+@app.get("/m")
+def mobile_index():
+    return HTMLResponse(MOBILE_HTML)
 
 
 @app.get("/api/health")
@@ -102,6 +110,8 @@ def list_employees():
 @app.post("/api/reports")
 def create_report(payload: dict):
     required = ["work_order_id", "operation_id", "emp_no", "quantity", "ok_qty", "defect_qty"]
+    batch_no = str(payload.get("batch_no") or "DEFAULT").strip() or "DEFAULT"
+    source = str(payload.get("source") or "web").strip() or "web"
     for field in required:
         if field not in payload:
             raise HTTPException(status_code=400, detail=f"缺少字段：{field}")
@@ -130,9 +140,9 @@ def create_report(payload: dict):
         reported_at = datetime.now().isoformat(timespec="seconds")
         cursor = conn.execute(
             """INSERT INTO work_reports(
-                work_order_id,operation_id,emp_no,quantity,ok_qty,defect_qty,reported_at,status
-            ) VALUES(?,?,?,?,?,?,?,?)""",
-            (order["id"], operation["id"], payload["emp_no"], quantity, ok_qty, defect_qty, reported_at, "正常"),
+                work_order_id,operation_id,emp_no,quantity,ok_qty,defect_qty,reported_at,status,batch_no,source
+            ) VALUES(?,?,?,?,?,?,?,?,?,?)""",
+            (order["id"], operation["id"], payload["emp_no"], quantity, ok_qty, defect_qty, reported_at, "正常", batch_no, source),
         )
 
         total_ok = conn.execute(
@@ -324,6 +334,32 @@ def dashboard():
             ).fetchone()[0],
             2,
         )
+        erp_report = conn.execute(
+            """SELECT COUNT(*) AS c, COALESCE(SUM(finish_qty),0) AS finish,
+                      COALESCE(SUM(qua_qty),0) AS ok, COALESCE(SUM(fail_qty+scrap_qty),0) AS defect
+               FROM erp_production_reports"""
+        ).fetchone()
+        erp_inspect = conn.execute(
+            """SELECT COUNT(*) AS c, COALESCE(SUM(inspect_qty),0) AS inspect,
+                      COALESCE(SUM(qualified_qty),0) AS ok, COALESCE(SUM(unqualified_qty),0) AS defect
+               FROM erp_inspections"""
+        ).fetchone()
+        totals["erp_reports"] = erp_report["c"]
+        totals["erp_finish_qty"] = erp_report["finish"]
+        totals["erp_ok_qty"] = erp_report["ok"]
+        totals["erp_defect_qty"] = erp_report["defect"]
+        totals["erp_inspections"] = erp_inspect["c"]
+        totals["erp_inspect_qty"] = erp_inspect["inspect"]
+        totals["erp_inspect_ok_qty"] = erp_inspect["ok"]
+        totals["erp_inspect_defect_qty"] = erp_inspect["defect"]
+        erp_instock = conn.execute(
+            """SELECT COUNT(*) AS c, COALESCE(SUM(real_qty),0) AS qty,
+                      COUNT(DISTINCT sales_order_no) AS sales_orders
+               FROM erp_production_instock"""
+        ).fetchone()
+        totals["erp_instock_bills"] = erp_instock["c"]
+        totals["erp_instock_qty"] = erp_instock["qty"]
+        totals["erp_instock_sales_orders"] = erp_instock["sales_orders"]
 
     return {
         "status_counts": status_counts,
@@ -363,6 +399,75 @@ def import_from_erp():
 def import_std_hours_from_erp():
     try:
         return erp.fetch_std_hours(erp.load_config())
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@app.get("/api/erp/sync-status")
+def erp_sync_status():
+    return erp.sync_status()
+
+
+@app.post("/api/erp/sync/master")
+def erp_sync_master():
+    try:
+        return erp.sync_master_data(erp.load_config())
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@app.post("/api/erp/sync/inventory")
+def erp_sync_inventory():
+    try:
+        return erp.sync_inventory(erp.load_config())
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@app.post("/api/erp/sync/reports")
+def erp_sync_reports():
+    try:
+        return erp.sync_production_reports(erp.load_config())
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@app.post("/api/erp/sync/instock")
+def erp_sync_instock():
+    try:
+        return erp.sync_production_instock(erp.load_config())
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@app.post("/api/erp/sync/inspections")
+def erp_sync_inspections():
+    try:
+        return erp.sync_inspections(erp.load_config())
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@app.post("/api/erp/sync/usage")
+def erp_sync_usage():
+    try:
+        return erp.sync_material_usage(erp.load_config())
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@app.post("/api/erp/sync/routes")
+def erp_sync_routes():
+    try:
+        return erp.sync_routes(erp.load_config())
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@app.post("/api/erp/sync/all")
+def erp_sync_all():
+    try:
+        return erp.sync_all(erp.load_config())
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 
@@ -514,5 +619,56 @@ def add_material_transaction(payload: dict):
 def add_material_transactions(payload: dict):
     try:
         return material.add_transactions(payload)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@app.post("/api/quality/inspections")
+def create_inspection(payload: dict):
+    try:
+        return quality.create_inspection(payload)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@app.get("/api/quality/inspections")
+def list_inspections(order_no: str = "", batch_no: str = "", limit: int = 100):
+    return quality.inspections(order_no, batch_no, limit)
+
+
+@app.get("/api/quality/summary")
+def quality_summary():
+    return quality.summary()
+
+
+@app.get("/api/quality/trace")
+def quality_trace(order_no: str = "", batch_no: str = "", limit: int = 50):
+    return quality.trace(order_no, batch_no, limit)
+
+
+@app.get("/api/inventory/batches")
+def list_inventory_batches(material_code: str = "", batch_no: str = ""):
+    return inventory.batches(material_code, batch_no)
+
+
+@app.get("/api/inventory/ledger")
+def list_inventory_ledger(material_code: str = "", batch_no: str = "", limit: int = 200):
+    return inventory.ledger(material_code, batch_no, limit)
+
+
+@app.get("/api/inventory/wip")
+def inventory_wip():
+    return inventory.wip()
+
+
+@app.get("/api/inventory/summary")
+def inventory_summary():
+    return inventory.summary()
+
+
+@app.post("/api/inventory/receive")
+def receive_inventory(payload: dict):
+    try:
+        return inventory.receive(payload)
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc))

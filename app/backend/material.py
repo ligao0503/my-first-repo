@@ -1,6 +1,7 @@
 from datetime import datetime
 
 from .database import get_connection
+from .inventory import sync_material_transaction
 
 INPUT_TYPES = ("领料", "补料")
 OUTPUT_TYPES = ("退料", "报废", "未完成")
@@ -51,7 +52,7 @@ def balance(work_order_id: int, operation_id: int) -> dict:
 def transactions(work_order_id: int, operation_id: int) -> list:
     with get_connection() as conn:
         rows = conn.execute(
-            """SELECT id,tx_type,quantity,reason,operator,created_at
+            """SELECT id,tx_type,quantity,reason,operator,batch_no,created_at
                FROM material_transactions
                WHERE work_order_id=? AND operation_id=? ORDER BY id DESC""",
             (work_order_id, operation_id),
@@ -76,6 +77,7 @@ def _validate_item(raw: dict) -> dict:
         "quantity": quantity,
         "reason": str(raw.get("reason") or "").strip(),
         "operator": str(raw.get("operator") or "").strip(),
+        "batch_no": str(raw.get("batch_no") or "DEFAULT").strip() or "DEFAULT",
     }
 
 
@@ -121,8 +123,8 @@ def add_transactions(payload: dict) -> dict:
         for item in items:
             cursor = conn.execute(
                 """INSERT INTO material_transactions(
-                    work_order_id,operation_id,tx_type,quantity,reason,operator,created_at
-                ) VALUES(?,?,?,?,?,?,?)""",
+                    work_order_id,operation_id,tx_type,quantity,reason,operator,batch_no,created_at
+                ) VALUES(?,?,?,?,?,?,?,?)""",
                 (
                     work_order_id,
                     operation_id,
@@ -130,8 +132,20 @@ def add_transactions(payload: dict) -> dict:
                     item["quantity"],
                     item["reason"],
                     item["operator"],
+                    item["batch_no"],
                     now,
                 ),
+            )
+            sync_material_transaction(
+                conn,
+                cursor.lastrowid,
+                work_order_id,
+                operation_id,
+                item["tx_type"],
+                item["quantity"],
+                item["batch_no"],
+                item["operator"],
+                now,
             )
             inserted.append(cursor.lastrowid)
 

@@ -129,6 +129,515 @@ def test_connection(config: dict) -> dict:
     return {"ok": True, "message": "ERP 连接成功"}
 
 
+def _query_rows(
+    config: dict,
+    form_id: str,
+    field_keys: str,
+    filter_string: str = "",
+    order_string: str = "",
+    limit: int = 2000,
+    start_row: int = 0,
+    session=None,
+) -> list:
+    """通用 ERP 单据查询，返回行数组；表单不存在或字段错误时抛出明确错误。"""
+    sess = session or _session_and_login(config)
+    url = api_url(
+        config["base_url"],
+        "Kingdee.BOS.WebApi.ServicesStub.DynamicFormService.ExecuteBillQuery",
+    )
+    payload = {
+        "FormId": form_id,
+        "FieldKeys": field_keys,
+        "FilterString": filter_string,
+        "OrderString": order_string,
+        "TopRowCount": 0,
+        "StartRow": start_row,
+        "Limit": limit,
+    }
+    response = sess.post(
+        url,
+        data={"data": json.dumps(payload, ensure_ascii=False)},
+        timeout=120,
+    )
+    response.raise_for_status()
+    data = response.json()
+    rows = data if isinstance(data, list) else (data.get("Result") or data.get("Data") or [])
+    if not isinstance(rows, list):
+        raise RuntimeError(f"ERP {form_id} 返回格式无法识别：{str(data)[:200]}")
+    if rows and isinstance(rows[0], dict) and "Result" in rows[0]:
+        status = rows[0]["Result"].get("ResponseStatus", {})
+        errors = status.get("Errors") or []
+        message = errors[0].get("Message") if errors else "ERP 查询失败"
+        raise RuntimeError(f"ERP {form_id} 查询失败：{message}")
+    return rows
+
+
+def _paged_rows(config, session, form_id, field_keys, filter_string="", order_string="", page_size=1000, max_rows=50000):
+    rows = []
+    start = 0
+    while start < max_rows:
+        batch = _query_rows(
+            config,
+            form_id,
+            field_keys,
+            filter_string,
+            order_string,
+            limit=page_size,
+            start_row=start,
+            session=session,
+        )
+        rows.extend(batch)
+        if len(batch) < page_size:
+            break
+        start += page_size
+    return rows
+
+
+def _value(row, index, default=""):
+    if len(row) <= index or row[index] is None:
+        return default
+    return str(row[index]).strip()
+
+
+def _number(row, index, default=0.0):
+    try:
+        return float(row[index] or 0)
+    except (TypeError, ValueError, IndexError):
+        return default
+
+
+def _date(row, index):
+    value = _value(row, index)
+    return value[:10] if value else ""
+
+
+def _log_sync(conn, sync_type: str, result: dict) -> None:
+    conn.execute(
+        """INSERT INTO erp_sync_log(sync_type,rows,imported,updated,skipped,message,created_at)
+           VALUES(?,?,?,?,?,?,?)""",
+        (
+            sync_type,
+            result.get("rows", 0),
+            result.get("imported", 0),
+            result.get("updated", 0),
+            result.get("skipped", 0),
+            result.get("message", ""),
+            datetime.now().isoformat(timespec="seconds"),
+        ),
+    )
+
+
+MASTER_MATERIAL_FIELDS = "FNumber,FName,FSpecification,FBaseUnitId.FName"
+MASTER_EMPLOYEE_FIELDS = "FNumber,FName,FStaffNumber,FPostDept.FName,FUserId"
+MASTER_SUPPLIER_FIELDS = "FNumber,FName,FShortName"
+INVENTORY_FIELDS = "FStockId.FName,FMaterialId.FNumber,FMaterialId.FName,FLot,FQty,FAVBQty,FUpdateTime"
+REPORT_FIELDS = (
+    "FBillNo,FDate,FMoBillNo,FMaterialId.FNumber,FFinishQty,FQuaQty,FFailQty,"
+    "FScrapQty,FReworkQty,FShiftGroupId.FName,FLot,FHrWorkTime,FHrPrepareTime"
+)
+INSPECTION_FIELDS = (
+    "FBillNo,FDate,FMaterialId.FNumber,FInspectQty,FQualifiedQty,FUnqualifiedQty,"
+    "FInspectResult,FLot,FSupplierId.FName,FInspectDepId.FName,FInspectorId.FName"
+)
+PRODUCTION_INSTOCK_FIELDS = (
+    "FBillNo,FDate,FStockOrgId.FName,FSTOCKERID.FName,FMaterialId.FNumber,"
+    "FMaterialId.FName,FInStockType,FRealQty,FStockId.FName,FLot,FMoBillNo,"
+    "F_SCRK_PoNo,FProduceDate"
+)
+USAGE_FIELDS = (
+    "FBillNo,FMOBillNO,FMaterialID2.FNumber,FNeedQty2,FPickedQty,FRePickedQty,"
+    "FGoodReturnQty,FINCDefectReturnQty,FProcessDefectReturnQty,FScrapQty,FWipQty,FLot"
+)
+ROUTE_FIELDS = "FNumber,FName,FMATERIALID.FNumber,FOperNumber,FProcessId.FName,FAllocateWorkTime"
+
+
+def sync_master_data(config: dict, session=None) -> dict:
+    sess = session or _session_and_login(config)
+    materials = _paged_rows(config, sess, "BD_MATERIAL", MASTER_MATERIAL_FIELDS, order_string="FNumber ASC")
+    employees = _paged_rows(config, sess, "BD_Empinfo", MASTER_EMPLOYEE_FIELDS, order_string="FNumber ASC")
+    suppliers = _paged_rows(config, sess, "BD_SUPPLIER", MASTER_SUPPLIER_FIELDS, order_string="FNumber ASC")
+    now = datetime.now().isoformat(timespec="seconds")
+    imported = 0
+    with get_connection() as conn:
+        for row in materials:
+            code = _value(row, 0)
+            if not code:
+                continue
+            conn.execute(
+                """INSERT INTO materials(material_code,name,spec,unit) VALUES(?,?,?,?)
+                   ON CONFLICT(material_code) DO UPDATE SET name=excluded.name,spec=excluded.spec,unit=excluded.unit""",
+                (code, _value(row, 1), _value(row, 2), _value(row, 3)),
+            )
+            imported += 1
+        for row in employees:
+            emp_no = _value(row, 2) or _value(row, 0)
+            if not emp_no:
+                continue
+            conn.execute(
+                """INSERT INTO employees(emp_no,name,team,wecom_userid) VALUES(?,?,?,?)
+                   ON CONFLICT(emp_no) DO UPDATE SET name=excluded.name,team=excluded.team,wecom_userid=excluded.wecom_userid""",
+                (emp_no, _value(row, 1), _value(row, 3), _value(row, 4)),
+            )
+            imported += 1
+        for row in suppliers:
+            code = _value(row, 0)
+            if not code:
+                continue
+            conn.execute(
+                """INSERT INTO suppliers(supplier_code,name,short_name) VALUES(?,?,?)
+                   ON CONFLICT(supplier_code) DO UPDATE SET name=excluded.name,short_name=excluded.short_name""",
+                (code, _value(row, 1), _value(row, 2)),
+            )
+            imported += 1
+        result = {
+            "message": "主数据同步完成",
+            "rows": len(materials) + len(employees) + len(suppliers),
+            "imported": imported,
+            "updated": 0,
+            "skipped": 0,
+            "materials": len(materials),
+            "employees": len(employees),
+            "suppliers": len(suppliers),
+        }
+        _log_sync(conn, "主数据", result)
+    return result
+
+
+def sync_inventory(config: dict, session=None) -> dict:
+    sess = session or _session_and_login(config)
+    rows = _paged_rows(config, sess, "STK_Inventory", INVENTORY_FIELDS, order_string="FMaterialId.FNumber ASC")
+    now = datetime.now().isoformat(timespec="seconds")
+    imported = 0
+    with get_connection() as conn:
+        for row in rows:
+            location = _value(row, 0) or "ERP仓库"
+            code = _value(row, 1)
+            if not code:
+                continue
+            batch_no = _value(row, 3) or "DEFAULT"
+            quantity = _number(row, 4)
+            name = _value(row, 2)
+            updated_at = _value(row, 6)
+            conn.execute(
+                """INSERT INTO inventory_batches(
+                    material_code,batch_no,location,quantity,unit,supplier,received_at,created_at,source
+                ) VALUES(?,?,?,?,'','',?,?, 'ERP-STK_Inventory')
+                ON CONFLICT(material_code,batch_no,location) DO UPDATE SET
+                    quantity=excluded.quantity, received_at=excluded.received_at, source='ERP-STK_Inventory'""",
+                (code, batch_no, location, quantity, updated_at[:10], now),
+            )
+            imported += 1
+        result = {"message": "ERP 即时库存同步完成", "rows": len(rows), "imported": imported, "updated": 0, "skipped": len(rows) - imported}
+        _log_sync(conn, "即时库存", result)
+    return result
+
+
+def sync_production_reports(config: dict, session=None) -> dict:
+    sess = session or _session_and_login(config)
+    rows = _paged_rows(config, sess, "PRD_MORPT", REPORT_FIELDS, order_string="FDate DESC")
+    now = datetime.now().isoformat(timespec="seconds")
+    imported = 0
+    updated = 0
+    with get_connection() as conn:
+        for row in rows:
+            bill_no = _value(row, 0)
+            mo_bill_no = _value(row, 2)
+            material_code = _value(row, 3)
+            batch_no = _value(row, 10) or "DEFAULT"
+            if not bill_no or not material_code:
+                continue
+            existing = conn.execute(
+                """SELECT id FROM erp_production_reports
+                   WHERE bill_no=? AND mo_bill_no=? AND material_code=? AND batch_no=?""",
+                (bill_no, mo_bill_no, material_code, batch_no),
+            ).fetchone()
+            values = (
+                _date(row, 1),
+                _number(row, 4),
+                _number(row, 5),
+                _number(row, 6),
+                _number(row, 7),
+                _number(row, 8),
+                _value(row, 9),
+                _number(row, 11) + _number(row, 12),
+                now,
+            )
+            if existing:
+                conn.execute(
+                    """UPDATE erp_production_reports SET work_date=?,finish_qty=?,qua_qty=?,fail_qty=?,
+                       scrap_qty=?,rework_qty=?,shift_group=?,labor_hours=?,created_at=? WHERE id=?""",
+                    values + (existing["id"],),
+                )
+                updated += 1
+            else:
+                conn.execute(
+                    """INSERT INTO erp_production_reports(
+                        bill_no,work_date,mo_bill_no,material_code,finish_qty,qua_qty,fail_qty,
+                        scrap_qty,rework_qty,shift_group,batch_no,labor_hours,created_at
+                    ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                    (
+                        bill_no, values[0], mo_bill_no, material_code,
+                        values[1], values[2], values[3], values[4], values[5], values[6],
+                        batch_no, values[7], values[8],
+                    ),
+                )
+                imported += 1
+        result = {"message": "ERP 生产汇报同步完成", "rows": len(rows), "imported": imported, "updated": updated, "skipped": len(rows) - imported - updated}
+        _log_sync(conn, "生产汇报", result)
+    return result
+
+
+def sync_production_instock(config: dict, session=None) -> dict:
+    sess = session or _session_and_login(config)
+    rows = _paged_rows(
+        config,
+        sess,
+        "PRD_INSTOCK",
+        PRODUCTION_INSTOCK_FIELDS,
+        order_string="FDate DESC",
+    )
+    now = datetime.now().isoformat(timespec="seconds")
+    imported = 0
+    updated = 0
+    skipped = 0
+    with get_connection() as conn:
+        for row in rows:
+            bill_no = _value(row, 0)
+            material_code = _value(row, 4)
+            mo_bill_no = _value(row, 10)
+            batch_no = _value(row, 9) or "DEFAULT"
+            if not bill_no or not material_code:
+                skipped += 1
+                continue
+            existing = conn.execute(
+                """SELECT id FROM erp_production_instock
+                   WHERE bill_no=? AND material_code=? AND batch_no=? AND mo_bill_no=?""",
+                (bill_no, material_code, batch_no, mo_bill_no),
+            ).fetchone()
+            values = (
+                _date(row, 1),
+                _value(row, 2),
+                _value(row, 3),
+                _value(row, 5),
+                _value(row, 6),
+                _number(row, 7),
+                _value(row, 8),
+                _value(row, 11),
+                _date(row, 12),
+                now,
+            )
+            if existing:
+                conn.execute(
+                    """UPDATE erp_production_instock SET work_date=?,stock_org=?,stocker=?,material_name=?,
+                       in_stock_type=?,real_qty=?,stock_name=?,sales_order_no=?,produce_date=?,created_at=?
+                       WHERE id=?""",
+                    values + (existing["id"],),
+                )
+                updated += 1
+            else:
+                conn.execute(
+                    """INSERT INTO erp_production_instock(
+                        bill_no,work_date,stock_org,stocker,material_code,material_name,in_stock_type,
+                        real_qty,stock_name,batch_no,mo_bill_no,sales_order_no,produce_date,created_at
+                    ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                    (
+                        bill_no,
+                        values[0],
+                        values[1],
+                        values[2],
+                        material_code,
+                        values[3],
+                        values[4],
+                        values[5],
+                        values[6],
+                        batch_no,
+                        mo_bill_no,
+                        values[7],
+                        values[8],
+                        values[9],
+                    ),
+                )
+                imported += 1
+        result = {
+            "message": "ERP 生产入库同步完成",
+            "rows": len(rows),
+            "imported": imported,
+            "updated": updated,
+            "skipped": skipped,
+        }
+        _log_sync(conn, "生产入库", result)
+    return result
+
+
+def sync_inspections(config: dict, session=None) -> dict:
+    sess = session or _session_and_login(config)
+    rows = _paged_rows(config, sess, "QM_InspectBill", INSPECTION_FIELDS, order_string="FDate DESC")
+    result_map = {"1": "合格", "2": "不合格", "3": "让步接收", "4": "报废"}
+    now = datetime.now().isoformat(timespec="seconds")
+    imported = 0
+    updated = 0
+    with get_connection() as conn:
+        for row in rows:
+            bill_no = _value(row, 0)
+            material_code = _value(row, 2)
+            batch_no = _value(row, 7) or "DEFAULT"
+            if not bill_no or not material_code:
+                continue
+            existing = conn.execute(
+                """SELECT id FROM erp_inspections
+                   WHERE bill_no=? AND material_code=? AND batch_no=?""",
+                (bill_no, material_code, batch_no),
+            ).fetchone()
+            raw_result = _value(row, 6)
+            values = (
+                _date(row, 1),
+                _number(row, 3),
+                _number(row, 4),
+                _number(row, 5),
+                result_map.get(raw_result, raw_result),
+                _value(row, 8),
+                _value(row, 9),
+                _value(row, 10),
+                now,
+            )
+            if existing:
+                conn.execute(
+                    """UPDATE erp_inspections SET work_date=?,inspect_qty=?,qualified_qty=?,unqualified_qty=?,
+                       inspect_result=?,supplier=?,department=?,inspector=?,created_at=? WHERE id=?""",
+                    values + (existing["id"],),
+                )
+                updated += 1
+            else:
+                conn.execute(
+                    """INSERT INTO erp_inspections(
+                        bill_no,work_date,material_code,inspect_qty,qualified_qty,unqualified_qty,
+                        inspect_result,batch_no,supplier,department,inspector,created_at
+                    ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
+                    (
+                        bill_no, values[0], material_code,
+                        values[1], values[2], values[3], values[4], batch_no,
+                        values[5], values[6], values[7], values[8],
+                    ),
+                )
+                imported += 1
+        result = {"message": "ERP 检验单同步完成", "rows": len(rows), "imported": imported, "updated": updated, "skipped": len(rows) - imported - updated}
+        _log_sync(conn, "检验单", result)
+    return result
+
+
+def sync_material_usage(config: dict, session=None) -> dict:
+    sess = session or _session_and_login(config)
+    rows = _paged_rows(config, sess, "PRD_PPBOM", USAGE_FIELDS, order_string="FMOBillNO ASC")
+    now = datetime.now().isoformat(timespec="seconds")
+    imported = 0
+    updated = 0
+    with get_connection() as conn:
+        for row in rows:
+            bill_no = _value(row, 0)
+            mo_bill_no = _value(row, 1)
+            component_code = _value(row, 2)
+            batch_no = _value(row, 11) or "DEFAULT"
+            if not bill_no or not component_code:
+                continue
+            existing = conn.execute(
+                """SELECT id FROM erp_material_usage
+                   WHERE bill_no=? AND mo_bill_no=? AND component_code=? AND batch_no=?""",
+                (bill_no, mo_bill_no, component_code, batch_no),
+            ).fetchone()
+            values = (
+                _value(row, 3) or "",
+                _number(row, 3),
+                _number(row, 4),
+                _number(row, 5),
+                _number(row, 6) + _number(row, 7) + _number(row, 8),
+                _number(row, 9),
+                _number(row, 10),
+                now,
+            )
+            if existing:
+                conn.execute(
+                    """UPDATE erp_material_usage SET material_code=?,need_qty=?,picked_qty=?,replenish_qty=?,
+                       return_qty=?,scrap_qty=?,wip_qty=?,created_at=? WHERE id=?""",
+                    values + (existing["id"],),
+                )
+                updated += 1
+            else:
+                conn.execute(
+                    """INSERT INTO erp_material_usage(
+                        bill_no,mo_bill_no,material_code,component_code,need_qty,picked_qty,
+                        replenish_qty,return_qty,scrap_qty,wip_qty,batch_no,created_at
+                    ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
+                    (bill_no, mo_bill_no) + values[:1] + (component_code,) + values[1:7] + (batch_no,) + values[7:],
+                )
+                imported += 1
+        result = {"message": "ERP 用料清单同步完成", "rows": len(rows), "imported": imported, "updated": updated, "skipped": len(rows) - imported - updated}
+        _log_sync(conn, "用料清单", result)
+    return result
+
+
+def sync_routes(config: dict, session=None) -> dict:
+    sess = session or _session_and_login(config)
+    rows = _paged_rows(config, sess, "ENG_ROUTE", ROUTE_FIELDS, order_string="FNumber ASC")
+    now = datetime.now().isoformat(timespec="seconds")
+    imported = 0
+    with get_connection() as conn:
+        for row in rows:
+            route_no = _value(row, 0)
+            material_code = _value(row, 2)
+            op_no = _value(row, 3) or "0"
+            if not route_no or not material_code:
+                continue
+            conn.execute(
+                """INSERT INTO erp_routes(route_no,route_name,material_code,op_no,op_name,std_minutes,created_at)
+                   VALUES(?,?,?,?,?,?,?)
+                   ON CONFLICT(route_no,material_code,op_no) DO UPDATE SET
+                       route_name=excluded.route_name, op_name=excluded.op_name,
+                       std_minutes=excluded.std_minutes, created_at=excluded.created_at""",
+                (route_no, _value(row, 1), material_code, op_no, _value(row, 4), _number(row, 5), now),
+            )
+            imported += 1
+        result = {"message": "ERP 工艺路线同步完成", "rows": len(rows), "imported": imported, "updated": 0, "skipped": len(rows) - imported}
+        _log_sync(conn, "工艺路线", result)
+    return result
+
+
+def sync_all(config: dict) -> dict:
+    session = _session_and_login(config)
+    steps = {}
+    steps["主数据"] = sync_master_data(config, session)
+    steps["工单"] = fetch_work_orders(config)
+    steps["标准工时"] = fetch_std_hours(config)
+    steps["即时库存"] = sync_inventory(config, session)
+    steps["生产汇报"] = sync_production_reports(config, session)
+    steps["生产入库"] = sync_production_instock(config, session)
+    steps["检验单"] = sync_inspections(config, session)
+    steps["用料清单"] = sync_material_usage(config, session)
+    steps["工艺路线"] = sync_routes(config, session)
+    return {"message": "ERP 全量同步完成", "steps": steps}
+
+
+def sync_status() -> dict:
+    tables = {
+        "materials": "materials",
+        "employees": "employees",
+        "suppliers": "suppliers",
+        "work_orders": "work_orders",
+        "material_std_hours": "material_std_hours",
+        "inventory_batches": "inventory_batches",
+        "erp_production_reports": "erp_production_reports",
+        "erp_production_instock": "erp_production_instock",
+        "erp_inspections": "erp_inspections",
+        "erp_material_usage": "erp_material_usage",
+        "erp_routes": "erp_routes",
+    }
+    with get_connection() as conn:
+        counts = {key: conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] for key, table in tables.items()}
+        logs = [dict(row) for row in conn.execute(
+            "SELECT sync_type,rows,imported,updated,skipped,message,created_at FROM erp_sync_log ORDER BY id DESC LIMIT 8"
+        ).fetchall()]
+    return {"counts": counts, "logs": logs}
+
+
 def fetch_work_orders(config: dict) -> dict:
     session = _session_and_login(config)
     query_url = api_url(

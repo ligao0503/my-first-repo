@@ -93,12 +93,23 @@ def init_db():
 
             CREATE TABLE IF NOT EXISTS quality_records (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
+                inspection_no TEXT UNIQUE,
                 report_id INTEGER NOT NULL,
+                work_order_id INTEGER,
+                operation_id INTEGER,
+                batch_no TEXT DEFAULT 'DEFAULT',
+                inspect_type TEXT DEFAULT '首检',
                 defect_type TEXT,
                 defect_qty INTEGER DEFAULT 0,
                 result TEXT,
+                inspect_result TEXT,
+                handling TEXT,
                 inspector TEXT,
-                FOREIGN KEY(report_id) REFERENCES work_reports(id)
+                remark TEXT,
+                created_at TEXT,
+                FOREIGN KEY(report_id) REFERENCES work_reports(id),
+                FOREIGN KEY(work_order_id) REFERENCES work_orders(id),
+                FOREIGN KEY(operation_id) REFERENCES operations(id)
             );
 
             CREATE TABLE IF NOT EXISTS production_cost_daily (
@@ -140,6 +151,139 @@ def init_db():
                 created_at TEXT NOT NULL,
                 FOREIGN KEY(work_order_id) REFERENCES work_orders(id),
                 FOREIGN KEY(operation_id) REFERENCES operations(id)
+            );
+
+            CREATE TABLE IF NOT EXISTS inventory_batches (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                material_code TEXT NOT NULL,
+                batch_no TEXT NOT NULL,
+                location TEXT DEFAULT '原料仓',
+                quantity REAL NOT NULL DEFAULT 0,
+                unit TEXT,
+                supplier TEXT,
+                received_at TEXT,
+                created_at TEXT NOT NULL,
+                UNIQUE(material_code, batch_no, location)
+            );
+
+            CREATE TABLE IF NOT EXISTS suppliers (
+                supplier_code TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                short_name TEXT
+            );
+
+            CREATE TABLE IF NOT EXISTS erp_production_reports (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                bill_no TEXT NOT NULL,
+                work_date TEXT,
+                mo_bill_no TEXT,
+                material_code TEXT,
+                finish_qty REAL DEFAULT 0,
+                qua_qty REAL DEFAULT 0,
+                fail_qty REAL DEFAULT 0,
+                scrap_qty REAL DEFAULT 0,
+                rework_qty REAL DEFAULT 0,
+                shift_group TEXT,
+                batch_no TEXT,
+                labor_hours REAL DEFAULT 0,
+                source TEXT DEFAULT 'ERP-PRD_MORPT',
+                created_at TEXT NOT NULL,
+                UNIQUE(bill_no, mo_bill_no, material_code, batch_no)
+            );
+
+            CREATE TABLE IF NOT EXISTS erp_production_instock (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                bill_no TEXT NOT NULL,
+                work_date TEXT,
+                stock_org TEXT,
+                stocker TEXT,
+                material_code TEXT,
+                material_name TEXT,
+                in_stock_type TEXT,
+                real_qty REAL DEFAULT 0,
+                stock_name TEXT,
+                batch_no TEXT,
+                mo_bill_no TEXT,
+                sales_order_no TEXT,
+                produce_date TEXT,
+                source TEXT DEFAULT 'ERP-PRD_INSTOCK',
+                created_at TEXT NOT NULL,
+                UNIQUE(bill_no, material_code, batch_no, mo_bill_no)
+            );
+
+            CREATE TABLE IF NOT EXISTS erp_inspections (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                bill_no TEXT NOT NULL,
+                work_date TEXT,
+                material_code TEXT,
+                inspect_qty REAL DEFAULT 0,
+                qualified_qty REAL DEFAULT 0,
+                unqualified_qty REAL DEFAULT 0,
+                inspect_result TEXT,
+                batch_no TEXT,
+                supplier TEXT,
+                department TEXT,
+                inspector TEXT,
+                source TEXT DEFAULT 'ERP-QM_InspectBill',
+                created_at TEXT NOT NULL,
+                UNIQUE(bill_no, material_code, batch_no)
+            );
+
+            CREATE TABLE IF NOT EXISTS erp_material_usage (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                bill_no TEXT NOT NULL,
+                mo_bill_no TEXT,
+                material_code TEXT,
+                component_code TEXT,
+                need_qty REAL DEFAULT 0,
+                picked_qty REAL DEFAULT 0,
+                replenish_qty REAL DEFAULT 0,
+                return_qty REAL DEFAULT 0,
+                scrap_qty REAL DEFAULT 0,
+                wip_qty REAL DEFAULT 0,
+                batch_no TEXT,
+                source TEXT DEFAULT 'ERP-PRD_PPBOM',
+                created_at TEXT NOT NULL,
+                UNIQUE(bill_no, mo_bill_no, component_code, batch_no)
+            );
+
+            CREATE TABLE IF NOT EXISTS erp_routes (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                route_no TEXT NOT NULL,
+                route_name TEXT,
+                material_code TEXT,
+                op_no TEXT,
+                op_name TEXT,
+                std_minutes REAL DEFAULT 0,
+                source TEXT DEFAULT 'ERP-ENG_ROUTE',
+                created_at TEXT NOT NULL,
+                UNIQUE(route_no, material_code, op_no)
+            );
+
+            CREATE TABLE IF NOT EXISTS erp_sync_log (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                sync_type TEXT NOT NULL,
+                rows INTEGER DEFAULT 0,
+                imported INTEGER DEFAULT 0,
+                updated INTEGER DEFAULT 0,
+                skipped INTEGER DEFAULT 0,
+                message TEXT,
+                created_at TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS inventory_transactions (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                material_code TEXT NOT NULL,
+                batch_no TEXT NOT NULL DEFAULT 'DEFAULT',
+                tx_type TEXT NOT NULL,
+                quantity REAL NOT NULL,
+                work_order_id INTEGER,
+                operation_id INTEGER,
+                location TEXT,
+                operator TEXT,
+                source TEXT,
+                source_id INTEGER,
+                created_at TEXT NOT NULL
             );
 
             CREATE TABLE IF NOT EXISTS product_cost_daily (
@@ -267,6 +411,35 @@ def ensure_columns():
         if "sales_order_no" not in work_order_columns:
             conn.execute("ALTER TABLE work_orders ADD COLUMN sales_order_no TEXT")
 
+        report_columns = [row["name"] for row in conn.execute("PRAGMA table_info(work_reports)").fetchall()]
+        if "batch_no" not in report_columns:
+            conn.execute("ALTER TABLE work_reports ADD COLUMN batch_no TEXT DEFAULT 'DEFAULT'")
+        if "source" not in report_columns:
+            conn.execute("ALTER TABLE work_reports ADD COLUMN source TEXT DEFAULT 'web'")
+
+        batch_columns = [row["name"] for row in conn.execute("PRAGMA table_info(inventory_batches)").fetchall()]
+        if "source" not in batch_columns:
+            conn.execute("ALTER TABLE inventory_batches ADD COLUMN source TEXT DEFAULT '手工'")
+
+        tx_columns = [row["name"] for row in conn.execute("PRAGMA table_info(material_transactions)").fetchall()]
+        if "batch_no" not in tx_columns:
+            conn.execute("ALTER TABLE material_transactions ADD COLUMN batch_no TEXT DEFAULT 'DEFAULT'")
+
+        quality_columns = [row["name"] for row in conn.execute("PRAGMA table_info(quality_records)").fetchall()]
+        for column, definition in (
+            ("inspection_no", "TEXT"),
+            ("work_order_id", "INTEGER"),
+            ("operation_id", "INTEGER"),
+            ("batch_no", "TEXT DEFAULT 'DEFAULT'"),
+            ("inspect_type", "TEXT DEFAULT '首检'"),
+            ("inspect_result", "TEXT"),
+            ("handling", "TEXT"),
+            ("remark", "TEXT"),
+            ("created_at", "TEXT"),
+        ):
+            if column not in quality_columns:
+                conn.execute(f"ALTER TABLE quality_records ADD COLUMN {column} {definition}")
+
 
 def seed_material_demo():
     with get_connection() as conn:
@@ -290,7 +463,21 @@ def seed_material_demo():
         )
 
 
+def seed_inventory_batches():
+    """为已有物料建立默认批次占位，不虚构库存数量。"""
+    now = datetime.now().isoformat(timespec="seconds")
+    with get_connection() as conn:
+        conn.execute(
+            """INSERT OR IGNORE INTO inventory_batches(
+                material_code,batch_no,location,quantity,unit,supplier,received_at,created_at
+            )
+            SELECT material_code,'DEFAULT','原料仓',0,unit,'','',? FROM materials""",
+            (now,),
+        )
+
+
 init_db()
 ensure_columns()
 seed_demo()
 seed_material_demo()
+seed_inventory_batches()

@@ -6,78 +6,181 @@
 <title>轻量 MES · 车间执行系统</title>
 <style>
   :root {
-    --primary: #185FA5;
-    --primary-light: #E6F1FB;
-    --green: #3B6D11;
-    --green-light: #EAF3DE;
-    --border: #D3D1C7;
-    --text: #1A1A1A;
-    --muted: #5F5E5A;
-    --bg: #FAFAFA;
-    --danger: #A32D2D;
+    --navy: #0B1220;
+    --blue: #2563EB;
+    --blue-dark: #1D4ED8;
+    --blue-light: #EFF6FF;
+    --cyan: #06B6D4;
+    --green: #15803D;
+    --green-light: #ECFDF5;
+    --red: #DC2626;
+    --red-light: #FEF2F2;
+    --border: #E2E8F0;
+    --border-strong: #CBD5E1;
+    --text: #0F172A;
+    --muted: #64748B;
+    --muted-2: #94A3B8;
+    --bg: #F4F7FB;
+    --card: #FFFFFF;
+    --shadow: 0 1px 2px rgba(15,23,42,.04), 0 10px 30px rgba(15,23,42,.05);
+    --radius: 16px;
   }
   * { box-sizing: border-box; }
-  body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif; color: var(--text); background: var(--bg); }
-  header { background: #fff; border-bottom: 1px solid var(--border); padding: 14px 24px; display: flex; align-items: center; justify-content: space-between; }
-  header h1 { font-size: 18px; margin: 0; font-weight: 600; }
-  nav button { border: 1px solid var(--border); background: #fff; padding: 8px 16px; margin-left: 8px; border-radius: 6px; cursor: pointer; font-size: 14px; }
-  nav button.active { background: var(--primary); color: #fff; border-color: var(--primary); }
-  main { max-width: 1200px; margin: 20px auto; padding: 0 20px; }
-  section { display: none; }
+  html, body { margin: 0; min-height: 100%; }
+  body { font-family: Inter, -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif; color: var(--text); background: radial-gradient(circle at 85% -10%, rgba(37,99,235,.08), transparent 32%), radial-gradient(circle at 5% 20%, rgba(6,182,212,.06), transparent 26%), var(--bg); font-size: 14px; -webkit-font-smoothing: antialiased; }
+  .app-shell { display: grid; grid-template-columns: 236px minmax(0,1fr); min-height: 100vh; }
+  .sidebar { position: sticky; top: 0; height: 100vh; background: linear-gradient(180deg,#0B1220 0%,#111C2F 100%); color: #E2E8F0; padding: 22px 14px 18px; display: flex; flex-direction: column; overflow-y: auto; }
+  .brand { display: flex; align-items: center; gap: 11px; padding: 0 10px 22px; }
+  .brand-mark { width: 38px; height: 38px; border-radius: 12px; background: linear-gradient(135deg,var(--blue),var(--cyan)); display: grid; place-items: center; font-weight: 800; font-size: 18px; color: #fff; box-shadow: 0 8px 20px rgba(37,99,235,.35); }
+  .brand strong { display: block; font-size: 16px; letter-spacing: .02em; color: #fff; }
+  .brand span { display: block; font-size: 11px; color: var(--muted-2); margin-top: 2px; }
+  .side-label { padding: 14px 12px 7px; font-size: 11px; letter-spacing: .12em; color: #64748B; text-transform: uppercase; }
+  nav { display: flex; flex-direction: column; gap: 4px; }
+  nav button { position: relative; width: 100%; border: 0; background: transparent; color: #94A3B8; text-align: left; padding: 11px 12px 11px 34px; border-radius: 10px; cursor: pointer; font-size: 13px; font-weight: 500; transition: .18s ease; }
+  nav button::before { content: ""; position: absolute; left: 13px; top: 50%; width: 7px; height: 7px; border-radius: 2px; border: 1.5px solid currentColor; transform: translateY(-50%) rotate(45deg); opacity: .75; }
+  nav button:hover { background: rgba(148,163,184,.08); color: #F8FAFC; }
+  nav button.active { background: linear-gradient(90deg,rgba(37,99,235,.28),rgba(37,99,235,.08)); color: #fff; box-shadow: inset 0 0 0 1px rgba(96,165,250,.18); }
+  nav button.active::before { background: #60A5FA; border-color: #60A5FA; box-shadow: 0 0 0 3px rgba(96,165,250,.15); }
+  .sidebar-foot { margin-top: auto; padding: 16px 12px 4px; font-size: 11px; color: #64748B; line-height: 1.6; border-top: 1px solid rgba(148,163,184,.12); }
+  .sidebar-foot b { display: block; color: #94A3B8; font-size: 12px; margin-bottom: 4px; }
+  .workspace { min-width: 0; }
+  .topbar { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 16px 30px; background: rgba(255,255,255,.86); backdrop-filter: blur(14px); border-bottom: 1px solid var(--border); }
+  .crumb { font-size: 11px; color: var(--muted-2); margin-bottom: 3px; }
+  .crumb span { color: var(--blue); font-weight: 600; }
+  .topbar h1 { margin: 0; font-size: 20px; line-height: 1.2; letter-spacing: -.01em; }
+  .topbar p { margin: 4px 0 0; font-size: 12px; color: var(--muted); }
+  .top-actions { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
+  .date-chip, .status-chip { display: flex; align-items: center; gap: 7px; padding: 7px 11px; border: 1px solid var(--border); border-radius: 999px; background: #fff; color: var(--muted); font-size: 12px; white-space: nowrap; }
+  .status-chip { color: var(--green); background: var(--green-light); border-color: #BBF7D0; }
+  .pulse { width: 7px; height: 7px; border-radius: 50%; background: #22C55E; box-shadow: 0 0 0 3px rgba(34,197,94,.15); }
+  .avatar { width: 34px; height: 34px; border-radius: 10px; background: linear-gradient(135deg,#0F172A,#334155); color: #fff; display: grid; place-items: center; font-size: 12px; font-weight: 700; }
+  main { padding: 24px 30px 48px; max-width: 1520px; margin: 0 auto; }
+  section { display: none; animation: fadeUp .28s ease; }
   section.active { display: block; }
-  .card { background: #fff; border: 1px solid var(--border); border-radius: 10px; padding: 18px; margin-bottom: 18px; }
-  .card h2 { font-size: 15px; margin: 0 0 14px; font-weight: 600; }
-  .row { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
-  input, select { border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px; font-size: 14px; background: #fff; }
-  button.primary { background: var(--primary); color: #fff; border: 1px solid var(--primary); border-radius: 6px; padding: 8px 16px; cursor: pointer; font-size: 14px; }
-  button.primary:hover { opacity: .9; }
-  button.ghost { background: #fff; border: 1px solid var(--border); border-radius: 6px; padding: 8px 16px; cursor: pointer; font-size: 14px; }
-  table { width: 100%; border-collapse: collapse; font-size: 13px; }
-  th, td { border-bottom: 1px solid var(--border); padding: 9px 8px; text-align: left; }
-  th { background: var(--primary-light); color: var(--primary); font-weight: 600; }
+  @keyframes fadeUp { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 20px 22px; margin-bottom: 18px; box-shadow: var(--shadow); }
+  .card h2 { display: flex; align-items: center; gap: 9px; font-size: 15px; margin: 0 0 16px; font-weight: 650; letter-spacing: -.01em; }
+  .card h2::before { content: ""; width: 4px; height: 16px; border-radius: 4px; background: linear-gradient(180deg,var(--blue),var(--cyan)); }
+  .card h3 { font-size: 13px; margin: 18px 0 10px; color: var(--muted); font-weight: 650; }
+  .row { display: flex; gap: 12px; flex-wrap: wrap; align-items: flex-end; margin-bottom: 12px; }
+  .row:last-child { margin-bottom: 0; }
+  label { display: flex; flex-direction: column; gap: 6px; font-size: 12px; font-weight: 600; color: var(--muted); }
+  input, select { height: 38px; border: 1px solid var(--border-strong); border-radius: 10px; padding: 0 11px; font-size: 13px; background: #F8FAFC; color: var(--text); outline: none; transition: .16s ease; min-width: 0; }
+  input:focus, select:focus { border-color: #60A5FA; background: #fff; box-shadow: 0 0 0 3px rgba(37,99,235,.12); }
+  input[type="file"] { padding: 7px 11px; height: auto; background: #fff; }
+  button { border: 1px solid var(--border-strong); background: #fff; color: var(--text); border-radius: 10px; padding: 9px 15px; cursor: pointer; font-size: 13px; font-weight: 600; transition: .16s ease; box-shadow: 0 1px 1px rgba(15,23,42,.03); }
+  button:hover { border-color: #94A3B8; transform: translateY(-1px); }
+  button:active { transform: none; }
+  button.primary { background: linear-gradient(135deg,var(--blue),var(--blue-dark)); color: #fff; border-color: transparent; box-shadow: 0 6px 16px rgba(37,99,235,.22); }
+  button.primary:hover { box-shadow: 0 8px 20px rgba(37,99,235,.3); }
+  button.ghost { background: #F8FAFC; }
+  table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 12.5px; border: 1px solid var(--border); border-radius: 12px; overflow: hidden; background: #fff; }
+  th, td { padding: 11px 13px; text-align: left; border-bottom: 1px solid #EEF2F7; vertical-align: middle; }
+  th { background: #F8FAFC; color: #475569; font-weight: 650; font-size: 11.5px; letter-spacing: .02em; white-space: nowrap; position: sticky; top: 0; z-index: 1; }
+  tbody tr:last-child td { border-bottom: 0; }
+  tbody tr:hover td { background: #F8FBFF; }
   tr.clickable { cursor: pointer; }
-  tr.clickable:hover { background: #F5F8FC; }
-  .badge { display: inline-block; padding: 2px 8px; border-radius: 10px; font-size: 12px; background: #F1EFE8; color: var(--muted); }
-  .badge.生产中 { background: var(--primary-light); color: var(--primary); }
+  td:first-child, th:first-child { padding-left: 16px; }
+  .badge { display: inline-flex; align-items: center; padding: 3px 9px; border-radius: 999px; font-size: 11px; font-weight: 650; background: #F1F5F9; color: #475569; white-space: nowrap; }
+  .badge.生产中 { background: var(--blue-light); color: var(--blue-dark); }
   .badge.已完工 { background: var(--green-light); color: var(--green); }
-  .badge.暂停 { background: #FCEBEB; color: var(--danger); }
-  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
-  .kpi { background: #fff; border: 1px solid var(--border); border-radius: 10px; padding: 16px; }
-  .kpi .label { font-size: 12px; color: var(--muted); }
-  .kpi .value { font-size: 24px; font-weight: 600; margin-top: 6px; }
-  .msg { font-size: 13px; margin-left: 8px; }
-  .msg.ok { color: var(--green); }
-  .msg.err { color: var(--danger); }
-  .detail-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
-  @media (max-width: 800px) { .detail-grid { grid-template-columns: 1fr; } }
-  .bar { height: 8px; background: #F1EFE8; border-radius: 4px; overflow: hidden; min-width: 80px; }
-  .bar > div { height: 100%; background: var(--primary); }
-  .hint { color: var(--muted); font-size: 12px; margin-top: 6px; }
+  .badge.暂停, .badge.已取消 { background: var(--red-light); color: var(--red); }
+  .kpis { display: grid; grid-template-columns: repeat(auto-fit,minmax(168px,1fr)); gap: 12px; }
+  .kpi { position: relative; overflow: hidden; background: linear-gradient(145deg,#fff,#F8FAFC); border: 1px solid var(--border); border-radius: 14px; padding: 15px 16px; box-shadow: 0 1px 2px rgba(15,23,42,.03); }
+  .kpi::after { content: ""; position: absolute; right: -18px; top: -18px; width: 62px; height: 62px; border-radius: 50%; background: radial-gradient(circle,rgba(37,99,235,.1),transparent 70%); }
+  .kpi .label { font-size: 11.5px; color: var(--muted); font-weight: 600; }
+  .kpi .value { font-size: 24px; font-weight: 720; margin-top: 7px; letter-spacing: -.02em; line-height: 1.15; }
+  .msg { display: inline-flex; align-items: center; min-height: 32px; padding: 6px 10px; border-radius: 9px; background: #F1F5F9; color: var(--muted); font-size: 12px; }
+  .msg:empty { display: none; }
+  .msg.ok { background: var(--green-light); color: var(--green); }
+  .msg.err { background: var(--red-light); color: var(--red); }
+  .detail-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .hint { margin-top: 10px; padding: 10px 12px; border-radius: 10px; background: #F8FAFC; border-left: 3px solid #93C5FD; color: var(--muted); font-size: 12px; line-height: 1.6; }
+  .bar { height: 8px; background: #E2E8F0; border-radius: 999px; overflow: hidden; min-width: 80px; display: inline-block; vertical-align: middle; margin-right: 7px; }
+  .bar > div { height: 100%; border-radius: 999px; background: linear-gradient(90deg,var(--blue),var(--cyan)); }
+  ::-webkit-scrollbar { width: 10px; height: 10px; }
+  ::-webkit-scrollbar-thumb { background: #CBD5E1; border-radius: 999px; border: 2px solid transparent; background-clip: padding-box; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  @media (max-width: 960px) {
+    .app-shell { grid-template-columns: 1fr; }
+    .sidebar { position: relative; height: auto; padding: 14px 16px; }
+    .brand { padding-bottom: 12px; }
+    .side-label, .sidebar-foot { display: none; }
+    nav { flex-direction: row; overflow-x: auto; padding-bottom: 4px; }
+    nav button { width: auto; white-space: nowrap; padding: 9px 13px; }
+    nav button::before { display: none; }
+    .topbar { padding: 14px 18px; }
+    .top-actions .date-chip { display: none; }
+    main { padding: 18px; }
+    .detail-grid { grid-template-columns: 1fr; }
+  }
+  @media (max-width: 600px) {
+    .topbar p { display: none; }
+    .top-actions .status-chip span:last-child { display: none; }
+    .card { padding: 16px; }
+    .kpi .value { font-size: 21px; }
+  }
 </style>
 </head>
 <body>
-<header>
-  <h1>轻量 MES · 车间执行系统</h1>
+<div class="app-shell">
+<aside class="sidebar">
+  <div class="brand">
+    <div class="brand-mark">M</div>
+    <div><strong>轻量 MES</strong><span>车间执行系统</span></div>
+  </div>
+
+  <div class="side-label">生产执行</div>
   <nav>
-    <button class="active" data-tab="orders">工单管理</button>
+    <button class="active" data-tab="dashboard">经营总览</button>
+    <button data-tab="orders">工单管理</button>
     <button data-tab="report">报工录入</button>
-    <button data-tab="dashboard">进度看板</button>
+    <button data-tab="mobile">移动报工</button>
+  </nav>
+
+  <div class="side-label">经营与管控</div>
+  <nav>
     <button data-tab="cost">成本与线平衡</button>
     <button data-tab="finance">业财融合</button>
     <button data-tab="material">物料防呆</button>
-    <button data-tab="erp">ERP 接入</button>
+    <button data-tab="inventory">库存台账</button>
+    <button data-tab="quality">质量追溯</button>
   </nav>
+
+  <div class="side-label">系统与集成</div>
+  <nav>
+    <button data-tab="erp">ERP 数据中台</button>
+  </nav>
+
+  <div class="sidebar-foot">
+    <b>格立光电 · 运营中心</b>
+    本地运行 · 数据保存在本机
+  </div>
+</aside>
+
+<div class="workspace">
+<header class="topbar">
+  <div>
+    <div class="crumb">经营驾驶舱 / <span id="crumbCurrent">经营总览</span></div>
+    <h1 id="pageTitle">经营总览</h1>
+    <p id="pageDesc">订单交付、产能、成本、库存与质量的统一视图</p>
+  </div>
+  <div class="top-actions">
+    <div class="date-chip" id="todayText"></div>
+    <div class="status-chip"><span class="pulse"></span><span>系统在线</span></div>
+    <div class="avatar">运</div>
+  </div>
 </header>
 
 <main>
-<section id="tab-orders" class="active">
+<section id="tab-orders">
   <div class="card">
     <h2>数据来源</h2>
     <div class="row">
       <label>选择数据源
         <select id="dataSource" onchange="onDataSourceChange()">
-          <option value="excel">Excel 导入（当前）</option>
-          <option value="erp">金蝶 K3Cloud ERP</option>
+          <option value="erp">金蝶 K3Cloud ERP（主数据源）</option>
+          <option value="excel">Excel 导入（备用）</option>
           <option value="zhpai">智排系统（待接口）</option>
         </select>
       </label>
@@ -144,7 +247,39 @@
   </div>
 </section>
 
-<section id="tab-dashboard">
+<section id="tab-mobile">
+  <div class="card">
+    <h2>手机端 / 企业微信 H5</h2>
+    <div class="hint">移动报工页地址为 <b>/m</b>。手机浏览器或企业微信内打开后，可扫码识别工单二维码，也可手动输入工单号；支持摄像头扫码的浏览器会直接调起摄像头，其他浏览器自动降级为手填。</div>
+    <div class="row" style="margin-top:12px">
+      <button class="primary" onclick="window.open('/m','_blank')">打开移动报工页</button>
+      <button class="ghost" onclick="copyMobileUrl()">复制手机访问地址</button>
+      <span id="mobileLinkMsg" class="msg"></span>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>手机页面预览</h2>
+    <div class="detail-grid">
+      <div>
+        <h3>支持能力</h3>
+        <div class="hint">
+          1）扫码/输入工单号、K3单号、销售单号；<br/>
+          2）选择工序、员工、物料批次；<br/>
+          3）合格数量 + 不良数量自动校验；<br/>
+          4）提交后同步更新工单状态和最近报工；<br/>
+          5）记录报工来源为 mobile，便于与桌面端区分。
+        </div>
+      </div>
+      <div>
+        <h3>扫码二维码内容格式</h3>
+        <div class="hint">直接放工单号，例如 <b>MO202612040001</b>；也可以用带参数的链接，例如 <b>http://地址/m?order=MO202612040001</b>，手机页面会自动识别并带入工单。</div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="tab-dashboard" class="active">
   <div class="kpis" id="kpis"></div>
   <div class="card" style="margin-top:18px">
     <h2>工单进度</h2>
@@ -153,6 +288,10 @@
   <div class="card">
     <h2>员工业绩与计件工资</h2>
     <table><thead><tr><th>工号</th><th>姓名</th><th>班组</th><th>合格产量</th><th>计件工资</th></tr></thead><tbody id="employeeRows"></tbody></table>
+  </div>
+  <div class="card">
+    <h2>经营提示</h2>
+    <div id="execAlerts" class="hint">正在汇总经营数据…</div>
   </div>
 </section>
 
@@ -299,11 +438,12 @@
         <option>领料</option><option>补料</option><option>退料</option><option>报废</option><option>未完成</option>
       </select></label>
       <label>数量 <input id="materialQty" type="number" min="0" step="1" value="0" /></label>
+      <label>批次号 <input id="materialBatch" value="DEFAULT" /></label>
       <label>原因 <input id="materialReason" placeholder="如：来料不良退料" /></label>
       <label>操作人 <input id="materialOperator" placeholder="姓名" /></label>
       <button onclick="addMaterialDraft()">加入明细</button>
     </div>
-    <table style="margin-top:12px"><thead><tr><th>类型</th><th>数量</th><th>原因</th><th>操作人</th><th>操作</th></tr></thead><tbody id="materialDraftRows"></tbody></table>
+    <table style="margin-top:12px"><thead><tr><th>类型</th><th>数量</th><th>批次</th><th>原因</th><th>操作人</th><th>操作</th></tr></thead><tbody id="materialDraftRows"></tbody></table>
     <div class="row" style="margin-top:12px">
       <button class="primary" onclick="submitMaterial()">提交整组并校验平衡</button>
       <button onclick="clearMaterialDraft()">清空明细</button>
@@ -314,13 +454,156 @@
 
   <div class="card">
     <h2>物料流水</h2>
-    <table><thead><tr><th>时间</th><th>类型</th><th>数量</th><th>原因</th><th>操作人</th></tr></thead><tbody id="materialRows"></tbody></table>
+    <table><thead><tr><th>时间</th><th>类型</th><th>数量</th><th>批次</th><th>原因</th><th>操作人</th></tr></thead><tbody id="materialRows"></tbody></table>
+  </div>
+</section>
+
+<section id="tab-inventory">
+  <div class="card">
+    <h2>库存总览</h2>
+    <div id="invKpis" class="kpis"></div>
+  </div>
+
+  <div class="card">
+    <h2>批次入库</h2>
+    <div class="row">
+      <label>物料编码 <input id="invMaterial" placeholder="如 M1001" /></label>
+      <label>批次号 <input id="invBatch" value="DEFAULT" /></label>
+      <label>库位 <input id="invLocation" value="原料仓" /></label>
+      <label>入库数量 <input id="invQty" type="number" min="0" step="1" value="0" /></label>
+      <label>操作人 <input id="invOperator" placeholder="姓名" /></label>
+      <button class="primary" onclick="receiveInventory()">确认入库</button>
+      <span id="invMsg" class="msg"></span>
+    </div>
+    <div class="hint">领料/补料会自动扣减对应批次库存，退料自动回库；报废与未完成是已领出物料的去向，不重复扣库存。库存不足时物料防呆整组提交会被拒绝。</div>
+  </div>
+
+  <div class="card">
+    <h2>批次库存与台账</h2>
+    <div class="row">
+      <label>物料编码 <input id="invFilterMaterial" placeholder="模糊搜索" /></label>
+      <label>批次号 <input id="invFilterBatch" placeholder="模糊搜索" /></label>
+      <button class="ghost" onclick="loadInventory()">查询</button>
+    </div>
+    <h3>当前库存</h3>
+    <table><thead><tr><th>物料编码</th><th>物料名称</th><th>批次</th><th>库位</th><th>库存数量</th><th>单位</th><th>供应商</th></tr></thead><tbody id="invBatchRows"></tbody></table>
+    <h3>出入库流水</h3>
+    <table><thead><tr><th>时间</th><th>物料</th><th>批次</th><th>类型</th><th>数量</th><th>工单</th><th>来源</th><th>操作人</th></tr></thead><tbody id="invLedgerRows"></tbody></table>
+  </div>
+
+  <div class="card">
+    <h2>在制物料统计</h2>
+    <table><thead><tr><th>工单号</th><th>销售单号</th><th>物料</th><th>工序</th><th>投入</th><th>退料</th><th>合格</th><th>不良</th><th>报废</th><th>未完成</th><th>差异</th></tr></thead><tbody id="invWipRows"></tbody></table>
+  </div>
+</section>
+
+<section id="tab-quality">
+  <div class="card">
+    <h2>质量概览</h2>
+    <div id="qualityKpis" class="kpis"></div>
+  </div>
+
+  <div class="card">
+    <h2>新增检验单与不良处理</h2>
+    <div class="row">
+      <label>工单 <select id="insOrder" onchange="loadInspectionReports()"></select></label>
+      <label>报工记录 <select id="insReport"></select></label>
+      <label>检验类型 <select id="insType"><option>首检</option><option>巡检</option><option>终检</option><option>返工复检</option></select></label>
+      <label>检验结果 <select id="insResult"><option>合格</option><option>不良</option><option>返工</option><option>让步接收</option><option>报废</option></select></label>
+    </div>
+    <div class="row">
+      <label>不良数量 <input id="insDefectQty" type="number" min="0" value="0" /></label>
+      <label>不良类型 <input id="insDefectType" placeholder="如 外观划伤" /></label>
+      <label>处理方式 <input id="insHandling" placeholder="返工/让步接收/报废时必填" /></label>
+      <label>物料批次 <input id="insBatch" value="DEFAULT" /></label>
+    </div>
+    <div class="row">
+      <label>检验员 <input id="insInspector" placeholder="姓名" /></label>
+      <label>备注 <input id="insRemark" placeholder="可选" /></label>
+      <button class="primary" onclick="createInspection()">保存检验单</button>
+      <span id="insMsg" class="msg"></span>
+    </div>
+    <div class="hint">检验单会关联报工记录、工单、工序、员工和物料批次；判定为返工/让步接收/报废时必须填写处理方式，形成不良处理闭环。</div>
+  </div>
+
+  <div class="card">
+    <h2>检验记录</h2>
+    <table><thead><tr><th>检验单号</th><th>工单</th><th>工序</th><th>员工</th><th>批次</th><th>类型</th><th>结果</th><th>不良数</th><th>处理方式</th><th>检验员</th><th>时间</th></tr></thead><tbody id="inspectionRows"></tbody></table>
+  </div>
+
+  <div class="card">
+    <h2>全链路质量追溯</h2>
+    <div class="row">
+      <label>工单号 / K3单号 / 销售单号 <input id="traceOrder" placeholder="模糊搜索" /></label>
+      <label>物料批次 <input id="traceBatch" placeholder="模糊搜索" /></label>
+      <button class="primary" onclick="loadQualityTrace()">追溯</button>
+      <span id="traceMsg" class="msg"></span>
+    </div>
+    <div id="traceRows" style="margin-top:12px"></div>
   </div>
 </section>
 
 <section id="tab-erp">
   <div class="card">
-    <h2>外部系统接入配置</h2>
+    <h2>ERP 数据中台</h2>
+    <div class="hint">按公司负责人口径，MES 以 K3Cloud 为唯一主数据源。下面所有业务数据都可从 ERP 直接读取并落到本地执行库，不再依赖人工重复录入。</div>
+    <div id="erpKpis" class="kpis" style="margin-top:12px"></div>
+  </div>
+
+  <div class="card">
+    <h2>一键全量同步</h2>
+    <div class="row">
+      <button class="primary" onclick="syncErpAll()">从 K3Cloud 全量同步</button>
+      <button class="ghost" onclick="testErp()">测试连接</button>
+      <span id="erpAllMsg" class="msg"></span>
+    </div>
+    <div class="hint">同步顺序：主数据 → 生产订单 → 标准工时 → 即时库存 → 生产汇报 → 生产入库 → 检验单 → 用料清单 → 工艺路线。重复同步按唯一键更新，不会产生重复数据。</div>
+  </div>
+
+  <div class="card">
+    <h2>分模块同步</h2>
+    <div class="row">
+      <button class="ghost" onclick="syncErpPart('master','主数据')">同步主数据</button>
+      <button class="ghost" onclick="syncErpPart('work-orders','生产订单')">同步工单</button>
+      <button class="ghost" onclick="syncErpPart('std-hours','标准工时')">同步标准工时</button>
+      <button class="ghost" onclick="syncErpPart('inventory','即时库存')">同步库存</button>
+      <button class="ghost" onclick="syncErpPart('reports','生产汇报')">同步生产汇报</button>
+      <button class="ghost" onclick="syncErpPart('instock','生产入库')">同步生产入库</button>
+      <button class="ghost" onclick="syncErpPart('inspections','检验单')">同步检验单</button>
+      <button class="ghost" onclick="syncErpPart('usage','用料清单')">同步用料清单</button>
+      <button class="ghost" onclick="syncErpPart('routes','工艺路线')">同步工艺路线</button>
+      <span id="erpPartMsg" class="msg"></span>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>ERP 单据映射（已探测贵司账套）</h2>
+    <table>
+      <thead><tr><th>数据域</th><th>K3Cloud 表单</th><th>关键内容</th></tr></thead>
+      <tbody>
+        <tr><td>物料主数据</td><td>BD_MATERIAL</td><td>编码、名称、规格、单位、标准工时</td></tr>
+        <tr><td>员工主数据</td><td>BD_Empinfo</td><td>工号、姓名、部门、用户ID</td></tr>
+        <tr><td>供应商</td><td>BD_SUPPLIER</td><td>编码、名称、简称</td></tr>
+        <tr><td>生产订单</td><td>PRD_MO</td><td>订单号、销售单号、产品、数量、计划日期、状态</td></tr>
+        <tr><td>生产汇报</td><td>PRD_MORPT</td><td>完成/合格/不良/报废/返工数量、批次、班组、工时</td></tr>
+        <tr><td>生产入库</td><td>PRD_INSTOCK</td><td>实收数量、仓库、日期</td></tr>
+        <tr><td>用料清单</td><td>PRD_PPBOM</td><td>应发/已领/补料/退料/报废/在制数量</td></tr>
+        <tr><td>即时库存</td><td>STK_Inventory</td><td>仓库、物料、批号、库存量、可用量</td></tr>
+        <tr><td>检验单</td><td>QM_InspectBill</td><td>检验/合格/不合格数量、检验结果、批次、供应商</td></tr>
+        <tr><td>工艺路线</td><td>ENG_ROUTE</td><td>工序号、作业、工序说明、操作时长</td></tr>
+        <tr><td>采购订单</td><td>PUR_PurchaseOrder</td><td>供应商、采购日期、订单状态</td></tr>
+        <tr><td>销售出库</td><td>SAL_OUTSTOCK</td><td>发货日期、发货部门、出库状态</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="card">
+    <h2>同步日志</h2>
+    <table><thead><tr><th>时间</th><th>数据类型</th><th>读取行数</th><th>新增</th><th>更新</th><th>跳过</th><th>结果</th></tr></thead><tbody id="erpLogRows"></tbody></table>
+  </div>
+
+  <div class="card">
+    <h2>连接配置</h2>
     <div class="row">
       <label>服务地址 <input id="erpBase" placeholder="http://121.36.213.44" style="min-width:220px" /></label>
       <label>账套ID <input id="erpAcct" placeholder="610742c2894e95（格立光电）" /></label>
@@ -329,8 +612,8 @@
       <label>语言 <input id="erpLcid" type="number" value="2052" /></label>
     </div>
     <div class="row" style="margin-top:12px">
-      <label>表单ID <input id="erpForm" value="PRD_MO" /></label>
-      <label>字段 <input id="erpFields" style="min-width:420px" /></label>
+      <label>工单表单 <input id="erpForm" value="PRD_MO" /></label>
+      <label>工单字段 <input id="erpFields" style="min-width:420px" /></label>
       <label>最大条数 <input id="erpLimit" type="number" value="100" /></label>
     </div>
     <div class="row" style="margin-top:12px">
@@ -339,18 +622,30 @@
     </div>
     <div class="row" style="margin-top:14px">
       <button class="primary" onclick="saveErpConfig()">保存配置</button>
-      <button class="ghost" onclick="testErp()">测试连接</button>
-      <button class="ghost" onclick="importErp()">从 ERP 导入工单</button>
-      <button class="ghost" onclick="importStdHours()">抓取标准工时</button>
       <span id="erpMsg" class="msg"></span>
     </div>
-    <div class="hint">密码只保存在本机 app/config/erp.json（不会提交到 GitHub）。标准工时从物料主数据 BD_MATERIAL 的 FStandardManHour 字段抓取；如贵司使用自定义字段，请修改“标准工时字段”及索引。智排系统接入方式相同，拿到接口地址后可直接扩展。</div>
+    <div class="hint">密码只保存在本机 app/config/erp.json，不会提交到 GitHub。标准工时字段已按贵司账套修正为 `FPerUnitStandHour`。</div>
   </div>
 </section>
 </main>
+</div>
+</div>
 
 <script>
 const $ = (id) => document.getElementById(id);
+
+const pageMeta = {
+  orders: { title: '工单管理', desc: '统一导入、跟踪与查询生产工单' },
+  report: { title: '报工录入', desc: '现场录入产量与合格/不良数量，实时更新工单进度' },
+  mobile: { title: '移动报工', desc: '手机扫码或输入工单号，在企业微信内完成现场报工' },
+  dashboard: { title: '经营总览', desc: '订单交付、产能、成本、库存与质量的统一视图' },
+  cost: { title: '成本与线平衡', desc: '班组长填报、考勤防错与生产成本记录表导入' },
+  finance: { title: '业财融合', desc: '按产品型号和销售单号归集实际人工成本与标准差异' },
+  material: { title: '物料防呆', desc: '领补退废与报工数量整组校验，差异不为零禁止提交' },
+  inventory: { title: '库存台账', desc: '批次库存、出入库流水与在制物料统计' },
+  quality: { title: '质量追溯', desc: '检验单、不良处理闭环与工单-工序-人员-批次全链路追溯' },
+  erp: { title: 'ERP 数据中台', desc: '以 K3Cloud 为唯一主数据源，全量同步主数据、工单、库存、汇报、质量与用料' }
+};
 
 async function api(url, options = {}) {
   const res = await fetch(url, options);
@@ -371,6 +666,10 @@ function setMsg(id, text, ok = true) {
 function switchTab(tab) {
   document.querySelectorAll('nav button').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
   document.querySelectorAll('main section').forEach(s => s.classList.toggle('active', s.id === 'tab-' + tab));
+  const meta = pageMeta[tab] || pageMeta.orders;
+  $('pageTitle').textContent = meta.title;
+  $('crumbCurrent').textContent = meta.title;
+  $('pageDesc').textContent = meta.desc;
 }
 document.querySelectorAll('nav button').forEach(b => b.addEventListener('click', () => switchTab(b.dataset.tab)));
 
@@ -457,6 +756,59 @@ async function importStdHours() {
     const r = await api('/api/erp/import-std-hours', { method: 'POST' });
     setMsg('erpMsg', `标准工时抓取完成：导入 ${r.imported}，跳过 ${r.skipped}`);
   } catch (e) { setMsg('erpMsg', '标准工时抓取失败：' + e.message, false); }
+}
+
+async function loadErpSyncStatus() {
+  try {
+    const s = await api('/api/erp/sync-status');
+    const c = s.counts;
+    $('erpKpis').innerHTML = `
+      <div class="kpi"><div class="label">物料主数据</div><div class="value">${c.materials}</div></div>
+      <div class="kpi"><div class="label">员工</div><div class="value">${c.employees}</div></div>
+      <div class="kpi"><div class="label">供应商</div><div class="value">${c.suppliers}</div></div>
+      <div class="kpi"><div class="label">生产订单</div><div class="value">${c.work_orders}</div></div>
+      <div class="kpi"><div class="label">标准工时</div><div class="value">${c.material_std_hours}</div></div>
+      <div class="kpi"><div class="label">库存批次</div><div class="value">${c.inventory_batches}</div></div>
+      <div class="kpi"><div class="label">生产汇报</div><div class="value">${c.erp_production_reports}</div></div>
+      <div class="kpi"><div class="label">生产入库</div><div class="value">${c.erp_production_instock || 0}</div></div>
+      <div class="kpi"><div class="label">检验单</div><div class="value">${c.erp_inspections}</div></div>
+      <div class="kpi"><div class="label">用料清单</div><div class="value">${c.erp_material_usage}</div></div>
+      <div class="kpi"><div class="label">工艺路线</div><div class="value">${c.erp_routes}</div></div>`;
+    $('erpLogRows').innerHTML = s.logs.map(l => `
+      <tr><td>${l.created_at.slice(5,16)}</td><td>${l.sync_type}</td><td>${l.rows}</td>
+      <td>${l.imported}</td><td>${l.updated}</td><td>${l.skipped}</td><td>${l.message || '-'}</td></tr>`).join('') || '<tr><td colspan="7">暂无同步日志</td></tr>';
+  } catch (e) { setMsg('erpAllMsg', '状态加载失败：' + e.message, false); }
+}
+
+async function syncErpAll() {
+  setMsg('erpAllMsg', '正在同步，请稍候…');
+  try {
+    const r = await api('/api/erp/sync/all', { method: 'POST' });
+    const parts = Object.entries(r.steps).map(([k, v]) => `${k} ${v.imported}/${v.rows}`).join(' · ');
+    setMsg('erpAllMsg', '同步完成：' + parts);
+    await loadErpSyncStatus();
+    await loadAll();
+  } catch (e) { setMsg('erpAllMsg', '同步失败：' + e.message, false); }
+}
+
+async function syncErpPart(type, label) {
+  const urls = {
+    master: '/api/erp/sync/master',
+    inventory: '/api/erp/sync/inventory',
+    reports: '/api/erp/sync/reports',
+    instock: '/api/erp/sync/instock',
+    inspections: '/api/erp/sync/inspections',
+    usage: '/api/erp/sync/usage',
+    routes: '/api/erp/sync/routes'
+  };
+  if (type === 'work-orders') return importErp();
+  if (type === 'std-hours') return importStdHours();
+  setMsg('erpPartMsg', `${label}同步中…`);
+  try {
+    const r = await api(urls[type], { method: 'POST' });
+    setMsg('erpPartMsg', `${label}完成：读取 ${r.rows}，新增 ${r.imported}，更新 ${r.updated || 0}`);
+    await loadErpSyncStatus();
+  } catch (e) { setMsg('erpPartMsg', `${label}失败：${e.message}`, false); }
 }
 
 async function importExcel() {
@@ -633,15 +985,15 @@ async function loadMaterial() {
   $('materialDiff').style.color = b.balanced ? 'var(--green)' : 'var(--danger)';
   $('materialRows').innerHTML = tx.map(t => `
     <tr><td>${t.created_at.slice(5,16)}</td><td>${t.tx_type}</td><td>${t.quantity}</td>
-    <td>${t.reason || '-'}</td><td>${t.operator || '-'}</td></tr>`).join('') || '<tr><td colspan="5">暂无物料记录</td></tr>';
+    <td>${t.batch_no || 'DEFAULT'}</td><td>${t.reason || '-'}</td><td>${t.operator || '-'}</td></tr>`).join('') || '<tr><td colspan="6">暂无物料记录</td></tr>';
 }
 
 let materialDraft = [];
 
 function renderMaterialDraft() {
   $('materialDraftRows').innerHTML = materialDraft.map((item, i) => `
-    <tr><td>${item.tx_type}</td><td>${item.quantity}</td><td>${item.reason || '-'}</td><td>${item.operator || '-'}</td>
-    <td><button onclick="removeMaterialDraft(${i})">删除</button></td></tr>`).join('') || '<tr><td colspan="5">暂无待提交明细</td></tr>';
+    <tr><td>${item.tx_type}</td><td>${item.quantity}</td><td>${item.batch_no || 'DEFAULT'}</td><td>${item.reason || '-'}</td><td>${item.operator || '-'}</td>
+    <td><button onclick="removeMaterialDraft(${i})">删除</button></td></tr>`).join('') || '<tr><td colspan="6">暂无待提交明细</td></tr>';
 }
 
 function addMaterialDraft() {
@@ -650,6 +1002,7 @@ function addMaterialDraft() {
   materialDraft.push({
     tx_type: $('materialType').value,
     quantity,
+    batch_no: $('materialBatch').value.trim() || 'DEFAULT',
     reason: $('materialReason').value.trim(),
     operator: $('materialOperator').value.trim()
   });
@@ -740,22 +1093,48 @@ async function loadCost() {
 }
 
 async function loadDashboard() {
-  const [d, c] = await Promise.all([api('/api/dashboard'), api('/api/cost/summary')]);
+  const [d, c, inv, q] = await Promise.all([
+    api('/api/dashboard'),
+    api('/api/cost/summary'),
+    api('/api/inventory/summary'),
+    api('/api/quality/summary')
+  ]);
   const t = d.totals;
+  const reported = d.progress.reduce((sum, p) => sum + Number(p.reported_qty || 0), 0);
+  const yieldRate = reported ? (t.ok_qty / reported * 100) : 0;
+  const qualityPass = q.total ? ((q.counts['合格'] || 0) / q.total * 100) : 0;
+
   $('kpis').innerHTML = `
     <div class="kpi"><div class="label">工单数</div><div class="value">${t.orders}</div></div>
     <div class="kpi"><div class="label">计划总量</div><div class="value">${t.plan_qty}</div></div>
     <div class="kpi"><div class="label">合格产量</div><div class="value">${t.ok_qty}</div></div>
-    <div class="kpi"><div class="label">不良数量</div><div class="value">${t.defect_qty}</div></div>
+    <div class="kpi"><div class="label">一次合格率</div><div class="value" style="color:${yieldRate < 95 ? 'var(--danger)' : 'var(--green)'}">${yieldRate.toFixed(1)}%</div></div>
     <div class="kpi"><div class="label">计件工资</div><div class="value">¥${t.wage}</div></div>
     <div class="kpi"><div class="label">平均单件人工成本</div><div class="value">¥${c.avg_labor_cost}</div></div>
     <div class="kpi"><div class="label">平均线平衡率</div><div class="value">${c.avg_balance_rate}%</div></div>
+    <div class="kpi"><div class="label">库存数量</div><div class="value">${inv.stock_qty.toFixed(0)}</div></div>
+    <div class="kpi"><div class="label">在制差异工序</div><div class="value" style="color:${inv.unbalanced ? 'var(--danger)' : 'var(--green)'}">${inv.unbalanced}</div></div>
+    <div class="kpi"><div class="label">检验合格率</div><div class="value">${qualityPass.toFixed(1)}%</div></div>
+    <div class="kpi"><div class="label">ERP生产汇报</div><div class="value">${t.erp_reports || 0}</div></div>
+    <div class="kpi"><div class="label">ERP生产入库</div><div class="value">${t.erp_instock_bills || 0}</div></div>
+    <div class="kpi"><div class="label">ERP检验单</div><div class="value">${t.erp_inspections || 0}</div></div>
     <div class="kpi"><div class="label">工单状态</div><div class="value" style="font-size:13px">${Object.entries(d.status_counts).map(([k,v])=>`${k} ${v}`).join(' · ')}</div></div>`;
+
   $('progressRows').innerHTML = d.progress.map(p => `
     <tr><td>${p.order_no}</td><td><span class="badge ${p.status}">${p.status}</span></td>
     <td>${p.plan_qty}</td><td>${p.reported_qty}</td><td>${p.ok_qty}</td>
     <td><div class="bar"><div style="width:${Math.min(p.progress_pct,100)}%"></div></div>${p.progress_pct}%</td></tr>`).join('');
   $('employeeRows').innerHTML = d.employees.map(e => `<tr><td>${e.emp_no}</td><td>${e.name}</td><td>${e.team || '-'}</td><td>${e.ok_qty}</td><td>¥${Number(e.wage).toFixed(2)}</td></tr>`).join('');
+
+  const alerts = [];
+  if (inv.unbalanced > 0) alerts.push(`有 <b>${inv.unbalanced}</b> 个在制工序物料不平衡，建议先在「库存台账」核对投入与去向。`);
+  if (t.defect_qty > 0) alerts.push(`累计不良数量 <b>${t.defect_qty}</b>，一次合格率 <b>${yieldRate.toFixed(1)}%</b>，建议关注高不良工序。`);
+  if (Number(c.avg_balance_rate) > 0 && Number(c.avg_balance_rate) < 70) alerts.push(`平均线平衡率仅 <b>${c.avg_balance_rate}%</b>，存在产线节拍瓶颈。`);
+  const todo = d.status_counts['待生产'] || 0;
+  if (todo > 0) alerts.push(`尚有 <b>${todo}</b> 张工单待生产，建议结合交期评估排产优先级。`);
+  $('execAlerts').innerHTML = alerts.length
+    ? alerts.map((a, i) => `<div style="padding:7px 0;${i ? 'border-top:1px solid #E2E8F0;' : ''}">${i + 1}. ${a}</div>`).join('')
+    : '当前无明显经营异常，交期、成本、库存与质量指标处于可控范围。';
 }
 
 function financeQuery() {
@@ -841,7 +1220,155 @@ async function showOrderModelSections(index) {
   } catch (e) { setMsg('omMsg', '工段明细查询失败：' + e.message, false); }
 }
 
+async function copyMobileUrl() {
+  const url = location.origin + '/m';
+  try {
+    await navigator.clipboard.writeText(url);
+    setMsg('mobileLinkMsg', '已复制手机访问地址：' + url);
+  } catch (e) {
+    setMsg('mobileLinkMsg', '请手动复制：' + url, false);
+  }
+}
+
+async function loadInventory() {
+  try {
+    const material = $('invFilterMaterial').value.trim();
+    const batch = $('invFilterBatch').value.trim();
+    const qs = new URLSearchParams({ material_code: material, batch_no: batch });
+    const [s, batches, ledger, wip] = await Promise.all([
+      api('/api/inventory/summary'),
+      api('/api/inventory/batches?' + qs.toString()),
+      api('/api/inventory/ledger?' + qs.toString()),
+      api('/api/inventory/wip')
+    ]);
+    $('invKpis').innerHTML = `
+      <div class="kpi"><div class="label">库存批次</div><div class="value">${s.batch_count}</div></div>
+      <div class="kpi"><div class="label">库存数量</div><div class="value">${s.stock_qty.toFixed(0)}</div></div>
+      <div class="kpi"><div class="label">台账流水</div><div class="value">${s.ledger_count}</div></div>
+      <div class="kpi"><div class="label">在制投入</div><div class="value">${s.wip_input.toFixed(0)}</div></div>
+      <div class="kpi"><div class="label">未完成</div><div class="value">${s.wip_qty.toFixed(0)}</div></div>
+      <div class="kpi"><div class="label">不平衡工序</div><div class="value" style="color:${s.unbalanced ? 'var(--danger)' : 'var(--green)'}">${s.unbalanced}</div></div>`;
+    $('invBatchRows').innerHTML = batches.map(b => `
+      <tr><td>${b.material_code}</td><td>${b.material_name || '-'}</td><td>${b.batch_no}</td>
+      <td>${b.location || '-'}</td><td>${b.quantity}</td><td>${b.unit || '-'}</td><td>${b.supplier || '-'}</td></tr>`).join('') || '<tr><td colspan="7">暂无库存批次，请先入库</td></tr>';
+    $('invLedgerRows').innerHTML = ledger.map(t => `
+      <tr><td>${t.created_at.slice(5,16)}</td><td>${t.material_code} ${t.material_name || ''}</td>
+      <td>${t.batch_no}</td><td><span class="badge">${t.tx_type}</span></td><td>${t.quantity}</td>
+      <td>${t.order_no || '-'}</td><td>${t.source || '-'}</td><td>${t.operator || '-'}</td></tr>`).join('') || '<tr><td colspan="8">暂无出入库流水</td></tr>';
+    $('invWipRows').innerHTML = wip.map(r => `
+      <tr><td>${r.order_no}</td><td>${r.sales_order_no || '-'}</td><td>${r.material_name || r.material_code || '-'}</td>
+      <td>${r.op_no} · ${r.op_name}</td><td>${r.input_qty}</td><td>${r.return_qty}</td>
+      <td>${r.good_qty}</td><td>${r.defect_qty}</td><td>${r.scrap_qty}</td><td>${r.wip_qty}</td>
+      <td style="color:${Math.abs(r.diff_qty) >= 0.0001 ? 'var(--danger)' : 'var(--green)'}">${r.diff_qty}</td></tr>`).join('') || '<tr><td colspan="11">暂无在制物料数据</td></tr>';
+  } catch (e) { setMsg('invMsg', '加载失败：' + e.message, false); }
+}
+
+async function receiveInventory() {
+  const payload = {
+    material_code: $('invMaterial').value.trim(),
+    batch_no: $('invBatch').value.trim() || 'DEFAULT',
+    location: $('invLocation').value.trim() || '原料仓',
+    quantity: Number($('invQty').value || 0),
+    operator: $('invOperator').value.trim()
+  };
+  if (!payload.material_code) return setMsg('invMsg', '请填写物料编码', false);
+  if (!(payload.quantity > 0)) return setMsg('invMsg', '入库数量必须大于 0', false);
+  try {
+    const r = await api('/api/inventory/receive', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(payload) });
+    setMsg('invMsg', r.message + '，当前库存 ' + r.quantity);
+    $('invQty').value = 0;
+    await loadInventory();
+  } catch (e) { setMsg('invMsg', '入库失败：' + e.message, false); }
+}
+
+async function loadInspectionOrders() {
+  const orders = await api('/api/work-orders');
+  $('insOrder').innerHTML = orders.map(o => `<option value="${o.id}">${o.order_no} · ${o.material_name || ''}</option>`).join('') || '<option value="">暂无工单</option>';
+  await loadInspectionReports();
+}
+
+async function loadInspectionReports() {
+  const id = $('insOrder').value;
+  if (!id) { $('insReport').innerHTML = ''; return; }
+  const o = await api('/api/work-orders/' + id);
+  $('insReport').innerHTML = o.reports.map(r => `<option value="${r.id}" data-batch="${r.batch_no || 'DEFAULT'}" data-defect="${r.defect_qty}">${r.op_name} · ${r.emp_name} · ${r.ok_qty}/${r.quantity} · ${r.reported_at.slice(5,16)}</option>`).join('') || '<option value="">该工单暂无报工</option>';
+  onInspectionReportChange();
+}
+
+function onInspectionReportChange() {
+  const selected = $('insReport').selectedOptions[0];
+  if (!selected) return;
+  $('insBatch').value = selected.dataset.batch || 'DEFAULT';
+  $('insDefectQty').value = selected.dataset.defect || 0;
+}
+$('insReport') && $('insReport').addEventListener('change', onInspectionReportChange);
+
+async function createInspection() {
+  const payload = {
+    report_id: Number($('insReport').value),
+    inspect_type: $('insType').value,
+    inspect_result: $('insResult').value,
+    defect_qty: Number($('insDefectQty').value || 0),
+    defect_type: $('insDefectType').value.trim(),
+    handling: $('insHandling').value.trim(),
+    batch_no: $('insBatch').value.trim() || 'DEFAULT',
+    inspector: $('insInspector').value.trim(),
+    remark: $('insRemark').value.trim()
+  };
+  if (!payload.report_id) return setMsg('insMsg', '请选择报工记录', false);
+  try {
+    const r = await api('/api/quality/inspections', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(payload) });
+    setMsg('insMsg', `${r.message}：${r.inspection_no}`);
+    $('insHandling').value = '';
+    $('insDefectType').value = '';
+    $('insRemark').value = '';
+    await loadQuality();
+  } catch (e) { setMsg('insMsg', '保存失败：' + e.message, false); }
+}
+
+async function loadQuality() {
+  try {
+    const [s, rows] = await Promise.all([api('/api/quality/summary'), api('/api/quality/inspections')]);
+    $('qualityKpis').innerHTML = `
+      <div class="kpi"><div class="label">检验单</div><div class="value">${s.total}</div></div>
+      <div class="kpi"><div class="label">合格</div><div class="value" style="color:var(--green)">${s.counts['合格'] || 0}</div></div>
+      <div class="kpi"><div class="label">不良/返工</div><div class="value" style="color:var(--danger)">${(s.counts['不良'] || 0) + (s.counts['返工'] || 0)}</div></div>
+      <div class="kpi"><div class="label">让步接收</div><div class="value">${s.counts['让步接收'] || 0}</div></div>
+      <div class="kpi"><div class="label">报废</div><div class="value">${s.counts['报废'] || 0}</div></div>
+      <div class="kpi"><div class="label">不良数量</div><div class="value">${s.defect_qty}</div></div>`;
+    $('inspectionRows').innerHTML = rows.map(r => `
+      <tr><td>${r.inspection_no}</td><td>${r.order_no}</td><td>${r.op_name || '-'}</td><td>${r.emp_name || '-'}</td>
+      <td>${r.batch_no || 'DEFAULT'}</td><td>${r.inspect_type || r.inspect_type || '-'}</td>
+      <td><span class="badge">${r.inspect_result || r.result || '-'}</span></td><td>${r.defect_qty}</td>
+      <td>${r.handling || '-'}</td><td>${r.inspector || '-'}</td><td>${r.created_at ? r.created_at.slice(5,16) : '-'}</td></tr>`).join('') || '<tr><td colspan="11">暂无检验单</td></tr>';
+  } catch (e) { setMsg('insMsg', '加载失败：' + e.message, false); }
+}
+
+async function loadQualityTrace() {
+  const qs = new URLSearchParams({ order_no: $('traceOrder').value.trim(), batch_no: $('traceBatch').value.trim() });
+  try {
+    const rows = await api('/api/quality/trace?' + qs.toString());
+    $('traceRows').innerHTML = rows.map(o => `
+      <div class="card" style="background:#F8FAFC;margin-bottom:12px">
+        <h2 style="margin-bottom:8px">${o.order_no} · ${o.material_name || o.material_code || '-'} · ${o.status}</h2>
+        <div class="hint">K3单号：${o.k3_order_no || '-'} · 销售单号：${o.sales_order_no || '-'} · 计划数量：${o.plan_qty}</div>
+        <h3>报工与检验</h3>
+        <table><thead><tr><th>时间</th><th>工序</th><th>员工</th><th>批次</th><th>报工</th><th>合格/不良</th><th>检验结果</th><th>处理方式</th><th>检验员</th></tr></thead><tbody>
+        ${o.reports.map(r => `<tr><td>${r.reported_at.slice(5,16)}</td><td>${r.op_no} · ${r.op_name}</td><td>${r.emp_name}</td><td>${r.batch_no || 'DEFAULT'}</td><td>${r.quantity}</td><td>${r.ok_qty}/${r.defect_qty}</td><td>${r.inspect_result || r.status || '-'}</td><td>${r.handling || '-'}</td><td>${r.inspector || '-'}</td></tr>`).join('') || '<tr><td colspan="9">暂无报工</td></tr>'}
+        </tbody></table>
+        <h3>物料流转</h3>
+        <table><thead><tr><th>时间</th><th>工序</th><th>类型</th><th>数量</th><th>批次</th><th>原因</th><th>操作人</th></tr></thead><tbody>
+        ${o.materials.map(m => `<tr><td>${m.created_at.slice(5,16)}</td><td>${m.op_name}</td><td>${m.tx_type}</td><td>${m.quantity}</td><td>${m.batch_no || 'DEFAULT'}</td><td>${m.reason || '-'}</td><td>${m.operator || '-'}</td></tr>`).join('') || '<tr><td colspan="7">暂无物料记录</td></tr>'}
+        </tbody></table>
+      </div>`).join('') || '<div class="hint">未找到匹配的追溯记录</div>';
+    setMsg('traceMsg', `已追溯 ${rows.length} 张工单`);
+  } catch (e) { setMsg('traceMsg', '追溯失败：' + e.message, false); }
+}
+
 async function loadAll() {
+  const now = new Date();
+  const weekday = '日一二三四五六'[now.getDay()];
+  $('todayText').textContent = `${now.getFullYear()}/${String(now.getMonth()+1).padStart(2,'0')}/${String(now.getDate()).padStart(2,'0')} 周${weekday}`;
   if (!$('fillDate').value) $('fillDate').value = new Date().toISOString().slice(0, 10);
   previewCost();
   previewBalance();
@@ -851,8 +1378,12 @@ async function loadAll() {
   await loadFinance();
   await loadOrderModels();
   await loadMaterialOrders();
+  await loadInventory();
+  await loadInspectionOrders();
+  await loadQuality();
   await loadDashboard();
   await loadErpConfig();
+  await loadErpSyncStatus();
 }
 loadAll().catch(e => console.error(e));
 </script>
