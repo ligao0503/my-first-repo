@@ -170,6 +170,47 @@ def _parse_product_sheets(wb, conn, now: str) -> int:
     return len(aggregated)
 
 
+def _parse_std_hours(wb, conn, now: str) -> int:
+    """从「标准工时汇总」sheet 导入产品标准工时，供 ERP/线平衡与标准成本使用。"""
+    if "标准工时汇总" not in wb.sheetnames:
+        return 0
+    ws = wb["标准工时汇总"]
+    headers = [ws.cell(1, c).value for c in range(1, ws.max_column + 1)]
+    cols = {
+        "code": _find_col(headers, "产品编码"),
+        "name": _find_col(headers, "名称"),
+        "spec": _find_col(headers, "规格型号"),
+        "unit": _find_col(headers, "基本单位"),
+        "std_hours": _find_col(headers, "标准工时"),
+    }
+    if cols["code"] is None or cols["std_hours"] is None:
+        return 0
+    count = 0
+    for row in ws.iter_rows(min_row=2, max_col=ws.max_column):
+        code = str(_cell(row, cols["code"]) or "").strip()
+        if not code:
+            continue
+        conn.execute(
+            """INSERT INTO material_std_hours(
+                product_code,product_name,spec_model,std_hours,unit,source,created_at
+            ) VALUES(?,?,?,?,?,?,?)
+            ON CONFLICT(product_code) DO UPDATE SET
+                product_name=excluded.product_name, spec_model=excluded.spec_model,
+                std_hours=excluded.std_hours, unit=excluded.unit, source=excluded.source""",
+            (
+                code,
+                str(_cell(row, cols["name"]) or "").strip(),
+                str(_cell(row, cols["spec"]) or "").strip(),
+                num(_cell(row, cols["std_hours"])),
+                str(_cell(row, cols["unit"]) or "").strip(),
+                "成本表-标准工时汇总",
+                now,
+            ),
+        )
+        count += 1
+    return count
+
+
 def import_workbook(content: bytes) -> dict:
     wb = load_workbook(BytesIO(content), data_only=True)
     now = datetime.now().isoformat(timespec="seconds")
@@ -253,12 +294,14 @@ def import_workbook(content: bytes) -> dict:
                     balance_rows += 1
 
         product_rows = _parse_product_sheets(wb, conn, now)
+        std_hours_rows = _parse_std_hours(wb, conn, now)
 
     return {
-        "message": "成本、线平衡与型号人工成本导入完成",
+        "message": "成本、线平衡、型号人工成本与标准工时导入完成",
         "cost_rows": cost_rows,
         "balance_rows": balance_rows,
         "product_rows": product_rows,
+        "std_hours_rows": std_hours_rows,
     }
 
 
@@ -496,3 +539,136 @@ def export_product_cost_csv(filters: dict | None = None) -> str:
             ]
         )
     return "\ufeff" + buffer.getvalue()
+
+
+def _model_key(name) -> str:
+    """归一型号：'灯镜 BU M3042-...' 与 'BU-2374 M3042-...' 归到同一核心型号。"""
+    text = str(name or "").strip()
+    match = re.search(r"((?:MC|M)\d{4}[-\w]*)", text, re.IGNORECASE)
+    if match:
+        return re.sub(r"\s+", "", match.group(1)).upper()
+    return re.sub(r"[\s\-]+", "", text).upper()
+
+
+def order_model_summary(filters: dict | None = None) -> list:
+    """按销售单号 + 归一产品型号归集全部工段成本。"""
+    where, params = _product_where(filters)
+    sql = f"""
+        SELECT order_no,product_model,product_code,line_name,section,
+               output_qty,labor_hours,repair_hours,total_cost,std_cost,
+               total_cost_diff,std_seconds
+        FROM product_cost_daily
+        WHERE {where} AND order_no <> ''
+    """
+    with get_connection() as conn:
+        rows = [dict(r) for r in conn.execute(sql, params).fetchall()]
+
+    grouped = {}
+    for row in rows:
+        key = (row["order_no"], _model_key(row["product_model"]))
+        item = grouped.setdefault(
+            key,
+            {
+                "order_no": row["order_no"],
+                "model_key": key[1],
+                "models": set(),
+                "codes": set(),
+                "sections": set(),
+                "section_qty": {},
+                "section_cost": {},
+                "output_qty": 0.0,
+                "total_hours": 0.0,
+                "total_cost": 0.0,
+                "total_cost_diff": 0.0,
+                "std_amount": 0.0,
+                "std_seconds_amount": 0.0,
+            },
+        )
+        qty = row["output_qty"] or 0
+        hours = (row["labor_hours"] or 0) + (row["repair_hours"] or 0)
+        item["models"].add(row["product_model"] or "")
+        if row["product_code"]:
+            item["codes"].add(row["product_code"])
+        item["sections"].add(row["section"] or "未分类")
+        item["section_qty"][row["section"] or "未分类"] = item["section_qty"].get(row["section"] or "未分类", 0) + qty
+        item["section_cost"][row["section"] or "未分类"] = item["section_cost"].get(row["section"] or "未分类", 0) + (row["total_cost"] or 0)
+        item["output_qty"] += qty
+        item["total_hours"] += hours
+        item["total_cost"] += row["total_cost"] or 0
+        item["total_cost_diff"] += row["total_cost_diff"] or 0
+        item["std_amount"] += (row["std_cost"] or 0) * qty
+        item["std_seconds_amount"] += (row["std_seconds"] or 0) * qty
+
+    result = []
+    for item in grouped.values():
+        pack_qty = item["section_qty"].get("包装", 0)
+        final_qty = pack_qty if pack_qty > 0 else max(item["section_qty"].values(), default=0)
+        actual_unit_cost = item["total_cost"] / final_qty if final_qty > 0 else 0
+        std_unit_cost = item["std_amount"] / item["output_qty"] if item["output_qty"] > 0 else 0
+        result.append(
+            {
+                "order_no": item["order_no"],
+                "model_key": item["model_key"],
+                "product_model": next((m for m in item["models"] if m), ""),
+                "model_variants": sorted(m for m in item["models"] if m),
+                "product_code": sorted(item["codes"])[0] if item["codes"] else "",
+                "code_count": len(item["codes"]),
+                "sections": sorted(item["sections"]),
+                "section_count": len(item["sections"]),
+                "has_light_mirror_sections": all(
+                    s in item["sections"] for s in ("前加工", "组装", "包装")
+                ),
+                "final_qty": round(final_qty, 2),
+                "section_qty_sum": round(item["output_qty"], 2),
+                "total_hours": round(item["total_hours"], 2),
+                "total_cost": round(item["total_cost"], 2),
+                "actual_unit_cost": round(actual_unit_cost, 2),
+                "std_unit_cost": round(std_unit_cost, 2),
+                "unit_cost_diff": round(actual_unit_cost - std_unit_cost, 2),
+                "total_cost_diff": round(item["total_cost_diff"], 2),
+                "upph": round(final_qty / item["total_hours"], 2) if item["total_hours"] > 0 else 0,
+            }
+        )
+    return sorted(result, key=lambda x: x["total_cost"], reverse=True)
+
+
+def order_model_sections(order_no: str, model_key: str) -> list:
+    """某个销售单号 + 型号的全部工段明细。"""
+    with get_connection() as conn:
+        rows = [dict(r) for r in conn.execute(
+            """SELECT line_name,product_model,product_code,section,output_qty,
+                      labor_hours,repair_hours,total_cost,std_cost,actual_unit_cost
+               FROM product_cost_daily
+               WHERE order_no=? AND output_qty>0
+               ORDER BY section,line_name""",
+            (order_no,),
+        ).fetchall()]
+    selected = [row for row in rows if _model_key(row["product_model"]) == model_key]
+    grouped = {}
+    for row in selected:
+        key = (row["section"], row["line_name"], row["product_model"])
+        item = grouped.setdefault(
+            key,
+            {
+                "section": row["section"] or "未分类",
+                "line_name": row["line_name"],
+                "product_model": row["product_model"],
+                "product_code": row["product_code"],
+                "output_qty": 0.0,
+                "total_hours": 0.0,
+                "total_cost": 0.0,
+            },
+        )
+        item["output_qty"] += row["output_qty"] or 0
+        item["total_hours"] += (row["labor_hours"] or 0) + (row["repair_hours"] or 0)
+        item["total_cost"] += row["total_cost"] or 0
+    return [
+        {
+            **item,
+            "output_qty": round(item["output_qty"], 2),
+            "total_hours": round(item["total_hours"], 2),
+            "total_cost": round(item["total_cost"], 2),
+            "unit_cost": round(item["total_cost"] / item["output_qty"], 2) if item["output_qty"] > 0 else 0,
+        }
+        for item in grouped.values()
+    ]

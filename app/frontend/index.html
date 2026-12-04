@@ -106,7 +106,7 @@
       <button class="ghost" onclick="loadOrders()">查询</button>
     </div>
     <table>
-      <thead><tr><th>工单号</th><th>K3单号</th><th>产品</th><th>计划数量</th><th>状态</th><th>车间</th><th>交期</th></tr></thead>
+      <thead><tr><th>工单号</th><th>K3单号</th><th>销售单号</th><th>产品</th><th>计划数量</th><th>状态</th><th>车间</th><th>交期</th></tr></thead>
       <tbody id="orderRows"></tbody>
     </table>
   </div>
@@ -248,6 +248,26 @@
   </div>
 
   <div class="card">
+    <h2>销售单号 × 产品型号全成本</h2>
+    <div class="hint">按销售单号和归一产品型号归集前加工、组装、包装等全部工段；灯镜的“灯镜 BU … / BU-xxxx …”会归一到同一型号。点击行查看工段成本明细。</div>
+    <div class="row" style="margin-top:12px">
+      <label>销售单号 <input id="omOrder" placeholder="如 AD26036-1" /></label>
+      <label>产品型号 <input id="omModel" placeholder="如 M3042-Stuttgart-12070" /></label>
+      <button class="primary" onclick="loadOrderModels()">查询全成本</button>
+      <span id="omMsg" class="msg"></span>
+    </div>
+    <table style="margin-top:12px">
+      <thead><tr><th>销售单号</th><th>产品型号</th><th>工段</th><th>最终数量</th><th>总工时</th><th>全成本</th><th>实际单价</th><th>标准单价</th><th>单价差异</th><th>成本差异</th></tr></thead>
+      <tbody id="omRows"></tbody>
+    </table>
+  </div>
+
+  <div class="card">
+    <h2 id="sectionTitle">工段成本明细</h2>
+    <table><thead><tr><th>工段</th><th>产线</th><th>原始型号</th><th>成本对象</th><th>数量</th><th>工时</th><th>成本</th><th>单价</th></tr></thead><tbody id="omSectionRows"></tbody></table>
+  </div>
+
+  <div class="card">
     <h2>业财融合对账口径</h2>
     <div class="hint">
       1）车间报工与产线日报提供实际工时、实际完成数量；2）MES 按型号归集并计算实际人工成本；
@@ -303,7 +323,7 @@
     <h2>外部系统接入配置</h2>
     <div class="row">
       <label>服务地址 <input id="erpBase" placeholder="http://121.36.213.44" style="min-width:220px" /></label>
-      <label>账套ID <input id="erpAcct" placeholder="格立光电" /></label>
+      <label>账套ID <input id="erpAcct" placeholder="610742c2894e95（格立光电）" /></label>
       <label>用户名 <input id="erpUser" placeholder="qaai01" /></label>
       <label>密码 <input id="erpPassword" type="password" placeholder="本地保存" /></label>
       <label>语言 <input id="erpLcid" type="number" value="2052" /></label>
@@ -313,13 +333,18 @@
       <label>字段 <input id="erpFields" style="min-width:420px" /></label>
       <label>最大条数 <input id="erpLimit" type="number" value="100" /></label>
     </div>
+    <div class="row" style="margin-top:12px">
+      <label>标准工时表单 <input id="erpStdForm" value="BD_MATERIAL" /></label>
+      <label>标准工时字段 <input id="erpStdFields" style="min-width:420px" /></label>
+    </div>
     <div class="row" style="margin-top:14px">
       <button class="primary" onclick="saveErpConfig()">保存配置</button>
       <button class="ghost" onclick="testErp()">测试连接</button>
       <button class="ghost" onclick="importErp()">从 ERP 导入工单</button>
+      <button class="ghost" onclick="importStdHours()">抓取标准工时</button>
       <span id="erpMsg" class="msg"></span>
     </div>
-    <div class="hint">密码只保存在本机 app/config/erp.json（不会提交到 GitHub），请不要发到聊天里。智排系统接入方式与此处相同，拿到接口地址后可直接扩展。</div>
+    <div class="hint">密码只保存在本机 app/config/erp.json（不会提交到 GitHub）。标准工时从物料主数据 BD_MATERIAL 的 FStandardManHour 字段抓取；如贵司使用自定义字段，请修改“标准工时字段”及索引。智排系统接入方式相同，拿到接口地址后可直接扩展。</div>
   </div>
 </section>
 </main>
@@ -383,6 +408,8 @@ function applyErpConfig(c) {
   $('erpForm').value = c.form_id || 'PRD_MO';
   $('erpFields').value = c.field_keys || '';
   $('erpLimit').value = c.top_row_count || 100;
+  $('erpStdForm').value = c.std_form_id || 'BD_MATERIAL';
+  $('erpStdFields').value = c.std_field_keys || '';
 }
 
 async function loadErpConfig() {
@@ -397,6 +424,8 @@ async function saveErpConfig() {
     lcid: Number($('erpLcid').value || 2052),
     form_id: $('erpForm').value.trim(),
     field_keys: $('erpFields').value.trim(),
+    std_form_id: $('erpStdForm').value.trim(),
+    std_field_keys: $('erpStdFields').value.trim(),
     top_row_count: Number($('erpLimit').value || 100),
   };
   if ($('erpPassword').value) payload.password = $('erpPassword').value;
@@ -423,6 +452,13 @@ async function importErp() {
   } catch (e) { setMsg('erpMsg', '导入失败：' + e.message, false); }
 }
 
+async function importStdHours() {
+  try {
+    const r = await api('/api/erp/import-std-hours', { method: 'POST' });
+    setMsg('erpMsg', `标准工时抓取完成：导入 ${r.imported}，跳过 ${r.skipped}`);
+  } catch (e) { setMsg('erpMsg', '标准工时抓取失败：' + e.message, false); }
+}
+
 async function importExcel() {
   const file = $('excelFile').files[0];
   if (!file) return setMsg('importMsg', '请先选择 Excel 文件', false);
@@ -444,10 +480,11 @@ async function loadOrders() {
   const orders = await api('/api/work-orders?' + qs.toString());
   $('orderRows').innerHTML = orders.map(o => `
     <tr class="clickable" onclick="loadDetail(${o.id},'${o.order_no}')">
-      <td>${o.order_no}</td><td>${o.k3_order_no || '-'}</td><td>${o.material_name || o.material_code || '-'}</td>
+      <td>${o.order_no}</td><td>${o.k3_order_no || '-'}</td><td>${o.sales_order_no || '-'}</td>
+      <td>${o.material_name || o.material_code || '-'}</td>
       <td>${o.plan_qty}</td><td><span class="badge ${o.status}">${o.status}</span></td>
       <td>${o.workshop || '-'}</td><td>${o.plan_end || '-'}</td>
-    </tr>`).join('') || '<tr><td colspan="7">暂无工单，请先导入 Excel</td></tr>';
+    </tr>`).join('') || '<tr><td colspan="8">暂无工单，请先导入 Excel</td></tr>';
   $('reportOrder').innerHTML = orders.map(o => `<option value="${o.id}">${o.order_no} · ${o.material_name || ''}</option>`).join('');
   await loadOperations();
 }
@@ -767,6 +804,43 @@ function exportFinance() {
   setMsg('finMsg', '已生成财务对账 CSV');
 }
 
+let orderModelData = [];
+
+async function loadOrderModels() {
+  const params = new URLSearchParams({
+    order_no: $('omOrder').value.trim(),
+    product_model: $('omModel').value.trim()
+  });
+  try {
+    orderModelData = await api('/api/cost/order-models?' + params.toString());
+    $('omRows').innerHTML = orderModelData.map((r, i) => `
+      <tr style="cursor:pointer" onclick="showOrderModelSections(${i})">
+        <td>${r.order_no}</td><td>${r.product_model}</td>
+        <td>${r.sections.join(' / ')}${r.has_light_mirror_sections ? ' · 灯镜三段' : ''}</td>
+        <td>${r.final_qty}</td><td>${r.total_hours}</td><td>¥${r.total_cost}</td>
+        <td>¥${r.actual_unit_cost}</td><td>¥${r.std_unit_cost}</td>
+        <td style="color:${r.unit_cost_diff > 0 ? 'var(--danger)' : 'var(--green)'}">¥${r.unit_cost_diff}</td>
+        <td style="color:${r.total_cost_diff > 0 ? 'var(--danger)' : 'var(--green)'}">¥${r.total_cost_diff}</td>
+      </tr>`).join('') || '<tr><td colspan="10">暂无匹配的全成本记录</td></tr>';
+    setMsg('omMsg', `已归集 ${orderModelData.length} 条销售单号×型号成本`);
+    $('omSectionRows').innerHTML = '<tr><td colspan="8">请点击上方行查看工段明细</td></tr>';
+    $('sectionTitle').textContent = '工段成本明细';
+  } catch (e) { setMsg('omMsg', '查询失败：' + e.message, false); }
+}
+
+async function showOrderModelSections(index) {
+  const row = orderModelData[index];
+  if (!row) return;
+  try {
+    const params = new URLSearchParams({ order_no: row.order_no, model_key: row.model_key });
+    const rows = await api('/api/cost/order-model-sections?' + params.toString());
+    $('sectionTitle').textContent = `${row.order_no} · ${row.product_model} · 工段成本明细`;
+    $('omSectionRows').innerHTML = rows.map(s => `
+      <tr><td>${s.section}</td><td>${s.line_name}</td><td>${s.product_model}</td><td>${s.product_code || '-'}</td>
+      <td>${s.output_qty}</td><td>${s.total_hours}</td><td>¥${s.total_cost}</td><td>¥${s.unit_cost}</td></tr>`).join('') || '<tr><td colspan="8">暂无工段明细</td></tr>';
+  } catch (e) { setMsg('omMsg', '工段明细查询失败：' + e.message, false); }
+}
+
 async function loadAll() {
   if (!$('fillDate').value) $('fillDate').value = new Date().toISOString().slice(0, 10);
   previewCost();
@@ -775,6 +849,7 @@ async function loadAll() {
   await loadEmployees();
   await loadCost();
   await loadFinance();
+  await loadOrderModels();
   await loadMaterialOrders();
   await loadDashboard();
   await loadErpConfig();

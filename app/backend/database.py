@@ -26,6 +26,16 @@ def init_db():
                 unit TEXT
             );
 
+            CREATE TABLE IF NOT EXISTS material_std_hours (
+                product_code TEXT PRIMARY KEY,
+                product_name TEXT,
+                spec_model TEXT,
+                std_hours REAL DEFAULT 0,
+                unit TEXT,
+                source TEXT,
+                created_at TEXT NOT NULL
+            );
+
             CREATE TABLE IF NOT EXISTS employees (
                 emp_no TEXT PRIMARY KEY,
                 name TEXT NOT NULL,
@@ -37,6 +47,7 @@ def init_db():
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 order_no TEXT NOT NULL UNIQUE,
                 k3_order_no TEXT UNIQUE,
+                sales_order_no TEXT,
                 material_code TEXT,
                 plan_qty INTEGER NOT NULL DEFAULT 0,
                 unit TEXT,
@@ -252,6 +263,9 @@ def ensure_columns():
             columns = [row["name"] for row in conn.execute(f"PRAGMA table_info({table})").fetchall()]
             if "reporter" not in columns:
                 conn.execute(f"ALTER TABLE {table} ADD COLUMN reporter TEXT")
+        work_order_columns = [row["name"] for row in conn.execute("PRAGMA table_info(work_orders)").fetchall()]
+        if "sales_order_no" not in work_order_columns:
+            conn.execute("ALTER TABLE work_orders ADD COLUMN sales_order_no TEXT")
 
 
 def seed_material_demo():

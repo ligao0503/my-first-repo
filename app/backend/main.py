@@ -359,6 +359,26 @@ def import_from_erp():
         raise HTTPException(status_code=400, detail=str(exc))
 
 
+@app.post("/api/erp/import-std-hours")
+def import_std_hours_from_erp():
+    try:
+        return erp.fetch_std_hours(erp.load_config())
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@app.get("/api/std-hours")
+def list_std_hours(product_code: str = ""):
+    sql = "SELECT * FROM material_std_hours"
+    params = []
+    if product_code.strip():
+        sql += " WHERE product_code LIKE ?"
+        params.append(f"%{product_code.strip()}%")
+    sql += " ORDER BY product_code LIMIT 200"
+    with get_connection() as conn:
+        return [dict(r) for r in conn.execute(sql, params).fetchall()]
+
+
 @app.post("/api/cost/import")
 async def import_cost_workbook(file: UploadFile = File(...)):
     content = await file.read()
@@ -392,6 +412,32 @@ def cost_models(
             "end_date": end_date,
         }
     )
+
+
+@app.get("/api/cost/order-models")
+def cost_order_models(
+    product_model: str = "",
+    product_code: str = "",
+    line_name: str = "",
+    order_no: str = "",
+    start_date: str = "",
+    end_date: str = "",
+):
+    return cost.order_model_summary(
+        {
+            "product_model": product_model,
+            "product_code": product_code,
+            "line_name": line_name,
+            "order_no": order_no,
+            "start_date": start_date,
+            "end_date": end_date,
+        }
+    )
+
+
+@app.get("/api/cost/order-model-sections")
+def cost_order_model_sections(order_no: str, model_key: str):
+    return cost.order_model_sections(order_no, model_key)
 
 
 @app.get("/api/cost/export")
