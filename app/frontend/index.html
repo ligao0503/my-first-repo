@@ -186,6 +186,7 @@
       <div class="avatar" id="userAvatar">运</div>
       <div><span id="userName">未登录</span><small id="userRole">--</small></div>
     </div>
+    <button class="ghost" onclick="changePassword()" title="修改密码">改密</button>
     <button class="ghost" onclick="logout()" title="退出登录">退出</button>
   </div>
 </header>
@@ -780,6 +781,24 @@ async function logout() {
   await fetch('/api/auth/logout', { method: 'POST' }).catch(() => {});
   currentUser = null;
   showLogin();
+}
+
+async function changePassword() {
+  const old_password = prompt('请输入当前密码');
+  if (!old_password) return;
+  const new_password = prompt('请输入新密码（至少 8 位）');
+  if (!new_password) return;
+  try {
+    await api('/api/auth/change-password', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ old_password, new_password })
+    });
+    alert('密码已更新，请重新登录');
+    await logout();
+  } catch (e) {
+    alert('修改失败：' + e.message);
+  }
 }
 
 function applyRoleUi() {
