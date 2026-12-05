@@ -528,6 +528,30 @@ def erp_sync_status():
     return erp.sync_status()
 
 
+@app.get("/api/erp/purchase-orders")
+def erp_purchase_orders(limit: int = 100):
+    with get_connection() as conn:
+        rows = conn.execute(
+            """SELECT bill_no,work_date,supplier,material_code,material_name,
+                      order_qty,receive_qty,stock_in_qty,tax_price,amount,delivery_date,sales_order_no
+               FROM erp_purchase_orders ORDER BY id DESC LIMIT ?""",
+            (limit,),
+        ).fetchall()
+    return rows_to_dicts(rows)
+
+
+@app.get("/api/erp/sales-outstock")
+def erp_sales_outstock(limit: int = 100):
+    with get_connection() as conn:
+        rows = conn.execute(
+            """SELECT bill_no,work_date,customer,material_code,material_name,
+                      must_qty,real_qty,stock_name,tax_price,amount,sales_order_no
+               FROM erp_sales_outstock ORDER BY id DESC LIMIT ?""",
+            (limit,),
+        ).fetchall()
+    return rows_to_dicts(rows)
+
+
 @app.get("/api/erp/reconcile")
 def erp_reconcile():
     return erp.reconcile()

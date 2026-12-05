@@ -73,6 +73,20 @@
   .card h2 { display: flex; align-items: center; gap: 9px; font-size: 15px; margin: 0 0 16px; font-weight: 650; letter-spacing: -.01em; }
   .card h2::before { content: ""; width: 4px; height: 16px; border-radius: 4px; background: linear-gradient(180deg,var(--blue),var(--cyan)); }
   .card h3 { font-size: 13px; margin: 18px 0 10px; color: var(--muted); font-weight: 650; }
+  .module-hero { background: linear-gradient(135deg,#0B1220,#1E3A8A); color: #fff; border-radius: var(--radius); padding: 26px 28px; margin-bottom: 18px; box-shadow: var(--shadow); }
+  .module-hero h2 { margin: 0 0 8px; font-size: 24px; }
+  .module-hero p { margin: 0; color: #BFDBFE; font-size: 13px; line-height: 1.7; max-width: 860px; }
+  .module-hero .module-tags { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 16px; }
+  .module-tag { padding: 5px 11px; border-radius: 999px; background: rgba(255,255,255,.12); color: #E0E7FF; font-size: 11px; }
+  .module-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(250px,1fr)); gap: 14px; }
+  .module-item { border: 1px solid var(--border); border-radius: 14px; padding: 18px; background: #fff; box-shadow: 0 1px 2px rgba(15,23,42,.03); }
+  .module-item h3 { margin: 0 0 8px; color: var(--text); font-size: 15px; }
+  .module-item p { margin: 0 0 14px; color: var(--muted); font-size: 12px; line-height: 1.6; min-height: 38px; }
+  .module-item.disabled { opacity: .72; }
+  .module-status { font-size: 11px; padding: 3px 9px; border-radius: 999px; display: inline-block; margin-bottom: 10px; }
+  .module-status.ok { background: var(--green-light); color: var(--green); }
+  .module-status.part { background: #FFFBEB; color: #B45309; }
+  .module-status.no { background: var(--red-light); color: var(--red); }
   .row { display: flex; gap: 12px; flex-wrap: wrap; align-items: flex-end; margin-bottom: 12px; }
   .row:last-child { margin-bottom: 0; }
   label { display: flex; flex-direction: column; gap: 6px; font-size: 12px; font-weight: 600; color: var(--muted); }
@@ -143,27 +157,26 @@
     <div><strong>轻量 MES</strong><span>车间执行系统</span></div>
   </div>
 
-  <div class="side-label">生产执行</div>
+  <div class="side-label">专业版模块</div>
   <nav>
-    <button class="active" data-tab="dashboard">经营总览</button>
-    <button data-tab="orders">工单管理</button>
-    <button data-tab="report">报工录入</button>
-    <button data-tab="mobile">移动报工</button>
+    <button class="active" data-module="production">生产管理</button>
+    <button data-module="outsourcing">委外管理</button>
+    <button data-module="inventory">库存管理</button>
+    <button data-module="cost">成本管理</button>
   </nav>
 
-  <div class="side-label">经营与管控</div>
+  <div class="side-label">旗舰版模块</div>
   <nav>
-    <button data-tab="cost">成本与线平衡</button>
-    <button data-tab="finance">业财融合</button>
-    <button data-tab="material">物料防呆</button>
-    <button data-tab="inventory">库存台账</button>
-    <button data-tab="inventory-ops">库存作业</button>
-    <button data-tab="quality">质量追溯</button>
+    <button data-module="purchase">采购管理</button>
+    <button data-module="sales">销售与应收</button>
+    <button data-module="quality">质量管理</button>
   </nav>
 
-  <div class="side-label">系统与集成</div>
+  <div class="side-label">至尊版模块</div>
   <nav>
-    <button data-tab="erp">ERP 数据中台</button>
+    <button data-module="demand">需求管理</button>
+    <button data-module="supply">供需工作台</button>
+    <button data-module="plan">计划下发</button>
   </nav>
 
   <div class="sidebar-foot">
@@ -180,6 +193,7 @@
     <p id="pageDesc">订单交付、产能、成本、库存与质量的统一视图</p>
   </div>
   <div class="top-actions">
+    <button class="ghost" id="backToModule" onclick="backToModule()" style="display:none">返回模块</button>
     <div class="date-chip" id="todayText"></div>
     <div class="status-chip"><span class="pulse"></span><span>系统在线</span></div>
     <div class="user-chip">
@@ -192,6 +206,9 @@
 </header>
 
 <main>
+<section id="tab-modules" class="active">
+  <div id="moduleRoot"></div>
+</section>
 <section id="tab-orders">
   <div class="card">
     <h2>数据来源</h2>
@@ -605,6 +622,22 @@
   </div>
 </section>
 
+<section id="tab-purchase">
+  <div class="card">
+    <h2>采购订单</h2>
+    <div class="hint">数据来源：K3Cloud PUR_PurchaseOrder。当前实现为采购订单只读同步，到货协同尚未建设。</div>
+    <table><thead><tr><th>单号</th><th>日期</th><th>供应商</th><th>物料</th><th>订单量</th><th>已入库</th><th>金额</th><th>交货日期</th><th>销售单号</th></tr></thead><tbody id="purchaseRows"></tbody></table>
+  </div>
+</section>
+
+<section id="tab-sales">
+  <div class="card">
+    <h2>销售出库</h2>
+    <div class="hint">数据来源：K3Cloud SAL_OUTSTOCK。当前实现为销售出库只读同步，应收对账尚未建设。</div>
+    <table><thead><tr><th>单号</th><th>日期</th><th>客户</th><th>物料</th><th>应发</th><th>实发</th><th>仓库</th><th>金额</th><th>销售单号</th></tr></thead><tbody id="salesRows"></tbody></table>
+  </div>
+</section>
+
 <section id="tab-erp">
   <div class="card">
     <h2>ERP 数据中台</h2>
@@ -748,8 +781,35 @@ const TAB_ROLES = {
   inventory: ['admin', 'leader'],
   'inventory-ops': ['admin', 'leader'],
   quality: ['admin', 'leader', 'qc'],
+  purchase: ['admin', 'leader', 'finance'],
+  sales: ['admin', 'leader', 'finance'],
   erp: ['admin']
 };
+
+const MODULE_ROLES = {
+  production: ['admin', 'leader', 'worker', 'qc', 'finance'],
+  outsourcing: ['admin', 'leader'],
+  inventory: ['admin', 'leader'],
+  cost: ['admin', 'leader', 'finance'],
+  purchase: ['admin', 'leader', 'finance'],
+  sales: ['admin', 'leader', 'finance'],
+  quality: ['admin', 'leader', 'qc'],
+  demand: ['admin', 'leader', 'finance'],
+  supply: ['admin', 'leader', 'finance'],
+  plan: ['admin', 'leader']
+};
+
+const MODULE_OF_TAB = {
+  dashboard: 'production', orders: 'production', report: 'production', mobile: 'production', material: 'production',
+  cost: 'cost', finance: 'cost',
+  inventory: 'inventory', 'inventory-ops': 'inventory',
+  quality: 'quality',
+  purchase: 'purchase', sales: 'sales',
+  demand: 'demand', supply: 'supply', plan: 'plan',
+  erp: 'production'
+};
+
+let activeModule = 'production';
 
 function showLogin(message = '') {
   $('loginOverlay').style.display = 'grid';
@@ -807,10 +867,10 @@ function applyRoleUi() {
   $('userRole').textContent = currentUser.role_label;
   $('userAvatar').textContent = currentUser.display_name.slice(0, 1);
   document.querySelectorAll('nav button').forEach(b => {
-    b.style.display = (TAB_ROLES[b.dataset.tab] || []).includes(currentUser.role) ? '' : 'none';
+    b.style.display = (MODULE_ROLES[b.dataset.module] || []).includes(currentUser.role) ? '' : 'none';
   });
   const activeBtn = document.querySelector('nav button.active');
-  if (activeBtn && activeBtn.style.display === 'none') switchTab('dashboard');
+  if (activeBtn && activeBtn.style.display === 'none') switchModule('production');
 }
 
 async function initAuth() {
@@ -819,6 +879,7 @@ async function initAuth() {
     $('loginOverlay').style.display = 'none';
     applyRoleUi();
     await loadAll();
+    switchModule('production');
   } catch (e) {
     showLogin();
   }
@@ -835,8 +896,136 @@ const pageMeta = {
   inventory: { title: '库存台账', desc: '批次库存、出入库流水与在制物料统计' },
   'inventory-ops': { title: '库存作业', desc: '盘点调整与仓间调拨，库存差异全部留痕' },
   quality: { title: '质量追溯', desc: '检验单、不良处理闭环与工单-工序-人员-批次全链路追溯' },
+  purchase: { title: '采购订单', desc: 'K3Cloud 采购订单落地数据与到货状态' },
+  sales: { title: '销售出库', desc: 'K3Cloud 销售出库落地数据与发货状态' },
   erp: { title: 'ERP 数据中台', desc: '以 K3Cloud 为唯一主数据源，全量同步主数据、工单、库存、汇报、质量与用料' }
 };
+
+const moduleMeta = {
+  production: {
+    title: '生产管理', version: '专业版', status: 'ok', statusText: '已实现',
+    desc: '生产进度管控、实时报工、班组协同与生产报表看板。数据来自 K3Cloud 生产订单与现场报工。',
+    features: [
+      { name: '生产进度管控', desc: '工单状态、工序进度、完成率实时追踪', tab: 'orders' },
+      { name: '报工录入', desc: '现场录入合格/不良数量，自动推进工单状态', tab: 'report' },
+      { name: '移动报工', desc: '手机扫码或手填工单，企业微信内可使用', tab: 'mobile' },
+      { name: '物料防呆', desc: '领补退废与报工数量整组平衡校验', tab: 'material' },
+      { name: '生产报表看板', desc: '产量、良率、工资与经营提示', tab: 'dashboard' },
+      { name: '自定义配置', desc: 'ERP 数据中台、权限、备份与连接配置', tab: 'erp' }
+    ]
+  },
+  outsourcing: {
+    title: '委外管理', version: '专业版', status: 'no', statusText: '未实现',
+    desc: '官网专业版模块：委外工单与供应商协同。当前自建版本尚未建设委外流程。', features: []
+  },
+  inventory: {
+    title: '库存管理', version: '专业版', status: 'ok', statusText: '已实现',
+    desc: '与生产联动的批次库存、盘点、调拨、出入库流水和在制物料统计。',
+    features: [
+      { name: '库存台账', desc: '批次库存、库位、出入库流水与在制差异', tab: 'inventory' },
+      { name: '库存作业', desc: '盘点调整与仓间调拨，差异全程留痕', tab: 'inventory-ops' },
+      { name: '物料防呆', desc: '领料/补料/退料/报废/未完成平衡校验', tab: 'material' }
+    ]
+  },
+  cost: {
+    title: '成本管理', version: '专业版', status: 'ok', statusText: '已实现',
+    desc: '人工成本、UPPH、万元产值人工成本、线平衡率、型号成本与销售单全成本。',
+    features: [
+      { name: '成本与线平衡', desc: '班组长填报、考勤防错与产线成本计算', tab: 'cost' },
+      { name: '业财融合', desc: '按型号和销售单号归集人工成本与标准差异', tab: 'finance' },
+      { name: '标准工时', desc: '从 K3Cloud 物料主数据抓取标准工时', tab: 'erp' }
+    ]
+  },
+  purchase: {
+    title: '采购管理', version: '旗舰版', status: 'part', statusText: '部分实现',
+    desc: '官网旗舰版模块：采购订单与到货。当前已读取 K3Cloud 采购订单，到货协同尚未建设。',
+    features: [
+      { name: '采购订单同步', desc: '从 K3Cloud 读取采购订单、数量、金额与交货日期', tab: 'purchase', disabled: false },
+      { name: '采购到货协同', desc: '官网公开能力，自建版本尚未实现', disabled: true }
+    ]
+  },
+  sales: {
+    title: '销售与应收', version: '旗舰版', status: 'part', statusText: '部分实现',
+    desc: '官网旗舰版模块：销售订单、发货与应收。当前已读取 K3Cloud 销售出库，应收尚未建设。',
+    features: [
+      { name: '销售出库同步', desc: '从 K3Cloud 读取客户、仓库、出库数量与金额', tab: 'sales', disabled: false },
+      { name: '应收对账', desc: '官网公开能力，自建版本尚未实现', disabled: true }
+    ]
+  },
+  quality: {
+    title: '质量管理', version: '旗舰版', status: 'ok', statusText: '已实现',
+    desc: '不良数据收集、检验单、不良处理闭环与工单-工序-人员-批次全链路追溯。',
+    features: [
+      { name: '不良数据收集', desc: '报工录入合格/不良数量并形成质量记录', tab: 'report' },
+      { name: '检验与追溯', desc: '首检/巡检/终检/返工复检与批次追溯', tab: 'quality' }
+    ]
+  },
+  demand: {
+    title: '需求管理', version: '至尊版', status: 'no', statusText: '未实现',
+    desc: '官网至尊版模块：需求计划与缺口计算。当前自建版本尚未建设。', features: []
+  },
+  supply: {
+    title: '供需工作台', version: '至尊版', status: 'no', statusText: '未实现',
+    desc: '官网至尊版模块：供需匹配。当前自建版本尚未建设。', features: []
+  },
+  plan: {
+    title: '计划下发', version: '至尊版', status: 'part', statusText: '部分实现',
+    desc: '官网至尊版模块：自动排产与计划下发。当前可从 K3Cloud 导入生产订单，智排对接下周补账号。',
+    features: [
+      { name: '生产订单导入', desc: '从 K3Cloud 读取生产订单并生成工单', tab: 'orders' },
+      { name: '智排自动排产', desc: '需要智排账号/接口，下周继续', disabled: true }
+    ]
+  }
+};
+
+function renderModule(mod) {
+  const m = moduleMeta[mod] || moduleMeta.production;
+  const statusClass = m.status === 'ok' ? 'ok' : (m.status === 'part' ? 'part' : 'no');
+  const cards = m.features.length ? m.features.map(f => `
+    <div class="module-item ${f.disabled ? 'disabled' : ''}">
+      <span class="module-status ${f.disabled ? 'no' : 'ok'}">${f.disabled ? '待建设' : '可用'}</span>
+      <h3>${f.name}</h3>
+      <p>${f.desc}</p>
+      ${f.disabled ? '<button class="ghost" disabled>暂未开放</button>' : `<button class="primary" onclick="openLegacy('${f.tab}')">进入${f.name}</button>`}
+    </div>`).join('') : '<div class="card"><div class="hint">该模块为官网公开模块，自建版本尚未实现。完成建设后会在这里开放入口。</div></div>';
+  return `
+    <div class="module-hero">
+      <h2>${m.title}</h2>
+      <p>${m.desc}</p>
+      <div class="module-tags">
+        <span class="module-tag">${m.version}</span>
+        <span class="module-tag">${m.statusText}</span>
+        <span class="module-tag">按黑湖小工单公开模块对齐</span>
+      </div>
+    </div>
+    <div class="module-grid">${cards}</div>`;
+}
+
+function switchModule(mod) {
+  if (!(MODULE_ROLES[mod] || []).includes(currentUser?.role)) return;
+  activeModule = mod;
+  const m = moduleMeta[mod];
+  document.querySelectorAll('main section').forEach(s => s.classList.toggle('active', s.id === 'tab-modules'));
+  document.querySelectorAll('nav button').forEach(b => b.classList.toggle('active', b.dataset.module === mod));
+  $('moduleRoot').innerHTML = renderModule(mod);
+  $('pageTitle').textContent = m.title;
+  $('crumbCurrent').textContent = m.title;
+  $('pageDesc').textContent = `${m.version} · ${m.statusText} · ${m.desc}`;
+  $('backToModule').style.display = 'none';
+}
+
+function openLegacy(tab) {
+  if (!(TAB_ROLES[tab] || []).includes(currentUser?.role)) {
+    alert('当前角色无权访问该功能');
+    return;
+  }
+  switchTab(tab);
+  $('backToModule').style.display = 'inline-flex';
+}
+
+function backToModule() {
+  switchModule(activeModule || 'production');
+}
 
 async function api(url, options = {}) {
   const res = await fetch(url, options);
@@ -856,14 +1045,14 @@ function setMsg(id, text, ok = true) {
 }
 
 function switchTab(tab) {
-  document.querySelectorAll('nav button').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
+  document.querySelectorAll('nav button').forEach(b => b.classList.toggle('active', b.dataset.module === activeModule));
   document.querySelectorAll('main section').forEach(s => s.classList.toggle('active', s.id === 'tab-' + tab));
   const meta = pageMeta[tab] || pageMeta.orders;
   $('pageTitle').textContent = meta.title;
-  $('crumbCurrent').textContent = meta.title;
+  $('crumbCurrent').textContent = `${moduleMeta[activeModule]?.title || '模块'} / ${meta.title}`;
   $('pageDesc').textContent = meta.desc;
 }
-document.querySelectorAll('nav button').forEach(b => b.addEventListener('click', () => switchTab(b.dataset.tab)));
+document.querySelectorAll('nav button').forEach(b => b.addEventListener('click', () => switchModule(b.dataset.module)));
 
 function onDataSourceChange() {
   const value = $('dataSource').value;
@@ -1661,6 +1850,26 @@ async function createBackup() {
   } catch (e) { setMsg('backupMsg', '备份失败：' + e.message, false); }
 }
 
+async function loadPurchase() {
+  try {
+    const rows = await api('/api/erp/purchase-orders?limit=100');
+    $('purchaseRows').innerHTML = rows.map(r => `
+      <tr><td>${r.bill_no}</td><td>${(r.work_date || '').slice(0,10)}</td><td>${r.supplier || ''}</td>
+      <td>${r.material_code} ${r.material_name || ''}</td><td>${r.order_qty}</td><td>${r.stock_in_qty}</td>
+      <td>¥${Number(r.amount || 0).toFixed(2)}</td><td>${(r.delivery_date || '').slice(0,10)}</td><td>${r.sales_order_no || ''}</td></tr>`).join('') || '<tr><td colspan="9">暂无采购订单</td></tr>';
+  } catch (e) { console.error(e); }
+}
+
+async function loadSales() {
+  try {
+    const rows = await api('/api/erp/sales-outstock?limit=100');
+    $('salesRows').innerHTML = rows.map(r => `
+      <tr><td>${r.bill_no}</td><td>${(r.work_date || '').slice(0,10)}</td><td>${r.customer || ''}</td>
+      <td>${r.material_code} ${r.material_name || ''}</td><td>${r.must_qty}</td><td>${r.real_qty}</td>
+      <td>${r.stock_name || ''}</td><td>¥${Number(r.amount || 0).toFixed(2)}</td><td>${r.sales_order_no || ''}</td></tr>`).join('') || '<tr><td colspan="9">暂无销售出库</td></tr>';
+  } catch (e) { console.error(e); }
+}
+
 async function loadAll() {
   const now = new Date();
   const weekday = '日一二三四五六'[now.getDay()];
@@ -1676,6 +1885,8 @@ async function loadAll() {
   await loadMaterialOrders();
   await loadInventory();
   await loadInventoryOps();
+  await loadPurchase();
+  await loadSales();
   await loadInspectionOrders();
   await loadQuality();
   await loadDashboard();
