@@ -360,6 +360,22 @@ def dashboard():
         totals["erp_instock_bills"] = erp_instock["c"]
         totals["erp_instock_qty"] = erp_instock["qty"]
         totals["erp_instock_sales_orders"] = erp_instock["sales_orders"]
+        erp_purchase = conn.execute(
+            """SELECT COUNT(*) AS c, COALESCE(SUM(amount),0) AS amount,
+                      COALESCE(SUM(order_qty),0) AS qty
+               FROM erp_purchase_orders"""
+        ).fetchone()
+        erp_sales = conn.execute(
+            """SELECT COUNT(*) AS c, COALESCE(SUM(amount),0) AS amount,
+                      COALESCE(SUM(real_qty),0) AS qty
+               FROM erp_sales_outstock"""
+        ).fetchone()
+        totals["erp_purchase_bills"] = erp_purchase["c"]
+        totals["erp_purchase_amount"] = erp_purchase["amount"]
+        totals["erp_purchase_qty"] = erp_purchase["qty"]
+        totals["erp_sales_bills"] = erp_sales["c"]
+        totals["erp_sales_amount"] = erp_sales["amount"]
+        totals["erp_sales_qty"] = erp_sales["qty"]
 
     return {
         "status_counts": status_counts,
@@ -436,6 +452,22 @@ def erp_sync_reports():
 def erp_sync_instock():
     try:
         return erp.sync_production_instock(erp.load_config())
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@app.post("/api/erp/sync/purchase")
+def erp_sync_purchase():
+    try:
+        return erp.sync_purchase_orders(erp.load_config())
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@app.post("/api/erp/sync/sales")
+def erp_sync_sales():
+    try:
+        return erp.sync_sales_outstock(erp.load_config())
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 

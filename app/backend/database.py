@@ -211,6 +211,54 @@ def init_db():
                 UNIQUE(bill_no, material_code, batch_no, mo_bill_no)
             );
 
+            CREATE TABLE IF NOT EXISTS erp_purchase_orders (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                bill_no TEXT NOT NULL,
+                work_date TEXT,
+                supplier TEXT,
+                department TEXT,
+                document_status TEXT,
+                close_status TEXT,
+                material_code TEXT,
+                material_name TEXT,
+                order_qty REAL DEFAULT 0,
+                receive_qty REAL DEFAULT 0,
+                stock_in_qty REAL DEFAULT 0,
+                remain_receive_qty REAL DEFAULT 0,
+                remain_stockin_qty REAL DEFAULT 0,
+                tax_price REAL DEFAULT 0,
+                amount REAL DEFAULT 0,
+                delivery_date TEXT,
+                sales_order_no TEXT,
+                source TEXT DEFAULT 'ERP-PUR_PurchaseOrder',
+                created_at TEXT NOT NULL,
+                UNIQUE(bill_no, material_code, sales_order_no)
+            );
+
+            CREATE TABLE IF NOT EXISTS erp_sales_outstock (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                bill_no TEXT NOT NULL,
+                work_date TEXT,
+                customer TEXT,
+                sale_org TEXT,
+                stock_org TEXT,
+                delivery_dept TEXT,
+                sale_dept TEXT,
+                material_code TEXT,
+                material_name TEXT,
+                must_qty REAL DEFAULT 0,
+                real_qty REAL DEFAULT 0,
+                stock_name TEXT,
+                tax_price REAL DEFAULT 0,
+                amount REAL DEFAULT 0,
+                sales_order_no TEXT,
+                ar_status TEXT,
+                sign_qty REAL DEFAULT 0,
+                source TEXT DEFAULT 'ERP-SAL_OUTSTOCK',
+                created_at TEXT NOT NULL,
+                UNIQUE(bill_no, material_code, sales_order_no)
+            );
+
             CREATE TABLE IF NOT EXISTS erp_inspections (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 bill_no TEXT NOT NULL,

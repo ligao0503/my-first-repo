@@ -244,6 +244,16 @@ PRODUCTION_INSTOCK_FIELDS = (
     "FMaterialId.FName,FInStockType,FRealQty,FStockId.FName,FLot,FMoBillNo,"
     "F_SCRK_PoNo,FProduceDate"
 )
+PURCHASE_ORDER_FIELDS = (
+    "FBillNo,FDate,FSupplierId.FName,FPurchaseDeptId.FName,FDocumentStatus,FCloseStatus,"
+    "FMaterialId.FNumber,FMaterialId.FName,FQty,FReceiveQty,FStockInQty,FRemainReceiveQty,"
+    "FRemainStockINQty,FTaxPrice,FEntryAmount,FDeliveryDate,F_CGDD_SalesNO"
+)
+SALES_OUTSTOCK_FIELDS = (
+    "FBillNo,FDate,FCustomerID.FName,FSaleOrgId.FName,FStockOrgId.FName,FDeliveryDeptID.FName,"
+    "FSaleDeptID.FName,FMaterialID.FNumber,FMaterialID.FName,FMustQty,FRealQty,FStockID.FName,"
+    "FTaxPrice,FAmount,FSoorDerno,FARStatus,FSignQty"
+)
 USAGE_FIELDS = (
     "FBillNo,FMOBillNO,FMaterialID2.FNumber,FNeedQty2,FPickedQty,FRePickedQty,"
     "FGoodReturnQty,FINCDefectReturnQty,FProcessDefectReturnQty,FScrapQty,FWipQty,FLot"
@@ -469,6 +479,139 @@ def sync_production_instock(config: dict, session=None) -> dict:
     return result
 
 
+def sync_purchase_orders(config: dict, session=None) -> dict:
+    sess = session or _session_and_login(config)
+    rows = _paged_rows(config, sess, "PUR_PurchaseOrder", PURCHASE_ORDER_FIELDS, order_string="FDate DESC")
+    now = datetime.now().isoformat(timespec="seconds")
+    imported = 0
+    updated = 0
+    skipped = 0
+    with get_connection() as conn:
+        for row in rows:
+            bill_no = _value(row, 0)
+            material_code = _value(row, 6)
+            sales_order_no = _value(row, 16)
+            if not bill_no or not material_code:
+                skipped += 1
+                continue
+            existing = conn.execute(
+                """SELECT id FROM erp_purchase_orders
+                   WHERE bill_no=? AND material_code=? AND sales_order_no=?""",
+                (bill_no, material_code, sales_order_no),
+            ).fetchone()
+            values = (
+                _date(row, 1),
+                _value(row, 2),
+                _value(row, 3),
+                _value(row, 4),
+                _value(row, 5),
+                _value(row, 7),
+                _number(row, 8),
+                _number(row, 9),
+                _number(row, 10),
+                _number(row, 11),
+                _number(row, 12),
+                _number(row, 13),
+                _number(row, 14),
+                _date(row, 15),
+                now,
+            )
+            if existing:
+                conn.execute(
+                    """UPDATE erp_purchase_orders SET work_date=?,supplier=?,department=?,document_status=?,
+                       close_status=?,material_name=?,order_qty=?,receive_qty=?,stock_in_qty=?,
+                       remain_receive_qty=?,remain_stockin_qty=?,tax_price=?,amount=?,delivery_date=?,created_at=?
+                       WHERE id=?""",
+                    values + (existing["id"],),
+                )
+                updated += 1
+            else:
+                conn.execute(
+                    """INSERT INTO erp_purchase_orders(
+                        bill_no,work_date,supplier,department,document_status,close_status,material_code,
+                        material_name,order_qty,receive_qty,stock_in_qty,remain_receive_qty,
+                        remain_stockin_qty,tax_price,amount,delivery_date,sales_order_no,created_at
+                    ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                    (bill_no,) + values[:5] + (material_code,) + values[5:14] + (sales_order_no, values[14]),
+                )
+                imported += 1
+        result = {
+            "message": "ERP 采购订单同步完成",
+            "rows": len(rows),
+            "imported": imported,
+            "updated": updated,
+            "skipped": skipped,
+        }
+        _log_sync(conn, "采购订单", result)
+    return result
+
+
+def sync_sales_outstock(config: dict, session=None) -> dict:
+    sess = session or _session_and_login(config)
+    rows = _paged_rows(config, sess, "SAL_OUTSTOCK", SALES_OUTSTOCK_FIELDS, order_string="FDate DESC")
+    now = datetime.now().isoformat(timespec="seconds")
+    imported = 0
+    updated = 0
+    skipped = 0
+    with get_connection() as conn:
+        for row in rows:
+            bill_no = _value(row, 0)
+            material_code = _value(row, 7)
+            sales_order_no = _value(row, 14)
+            if not bill_no or not material_code:
+                skipped += 1
+                continue
+            existing = conn.execute(
+                """SELECT id FROM erp_sales_outstock
+                   WHERE bill_no=? AND material_code=? AND sales_order_no=?""",
+                (bill_no, material_code, sales_order_no),
+            ).fetchone()
+            values = (
+                _date(row, 1),
+                _value(row, 2),
+                _value(row, 3),
+                _value(row, 4),
+                _value(row, 5),
+                _value(row, 6),
+                _value(row, 8),
+                _number(row, 9),
+                _number(row, 10),
+                _value(row, 11),
+                _number(row, 12),
+                _number(row, 13),
+                _value(row, 15),
+                _number(row, 16),
+                now,
+            )
+            if existing:
+                conn.execute(
+                    """UPDATE erp_sales_outstock SET work_date=?,customer=?,sale_org=?,stock_org=?,
+                       delivery_dept=?,sale_dept=?,material_name=?,must_qty=?,real_qty=?,stock_name=?,
+                       tax_price=?,amount=?,ar_status=?,sign_qty=?,created_at=? WHERE id=?""",
+                    values + (existing["id"],),
+                )
+                updated += 1
+            else:
+                conn.execute(
+                    """INSERT INTO erp_sales_outstock(
+                        bill_no,work_date,customer,sale_org,stock_org,delivery_dept,sale_dept,material_code,
+                        material_name,must_qty,real_qty,stock_name,tax_price,amount,sales_order_no,
+                        ar_status,sign_qty,created_at
+                    ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                    (bill_no,) + values[:6] + (material_code,) + values[6:12] + (sales_order_no,) + values[12:],
+                )
+                imported += 1
+        result = {
+            "message": "ERP 销售出库同步完成",
+            "rows": len(rows),
+            "imported": imported,
+            "updated": updated,
+            "skipped": skipped,
+        }
+        _log_sync(conn, "销售出库", result)
+    return result
+
+
 def sync_inspections(config: dict, session=None) -> dict:
     sess = session or _session_and_login(config)
     rows = _paged_rows(config, sess, "QM_InspectBill", INSPECTION_FIELDS, order_string="FDate DESC")
@@ -610,6 +753,8 @@ def sync_all(config: dict) -> dict:
     steps["即时库存"] = sync_inventory(config, session)
     steps["生产汇报"] = sync_production_reports(config, session)
     steps["生产入库"] = sync_production_instock(config, session)
+    steps["采购订单"] = sync_purchase_orders(config, session)
+    steps["销售出库"] = sync_sales_outstock(config, session)
     steps["检验单"] = sync_inspections(config, session)
     steps["用料清单"] = sync_material_usage(config, session)
     steps["工艺路线"] = sync_routes(config, session)
@@ -626,6 +771,8 @@ def sync_status() -> dict:
         "inventory_batches": "inventory_batches",
         "erp_production_reports": "erp_production_reports",
         "erp_production_instock": "erp_production_instock",
+        "erp_purchase_orders": "erp_purchase_orders",
+        "erp_sales_outstock": "erp_sales_outstock",
         "erp_inspections": "erp_inspections",
         "erp_material_usage": "erp_material_usage",
         "erp_routes": "erp_routes",

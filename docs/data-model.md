@@ -201,6 +201,8 @@ K3Cloud 生产订单 ──导入──> 工单 ──1:N──> 工序 ──1:
 | inventory_batches | STK_Inventory | 即时库存、仓库、批号 |
 | erp_production_reports | PRD_MORPT | 生产汇报：完成/合格/不良/报废/返工/批次/班组/工时 |
 | erp_production_instock | PRD_INSTOCK | 生产入库：入库单号、实收数量、仓库、批号、生产订单号、销售订单号 |
+| erp_purchase_orders | PUR_PurchaseOrder | 采购订单：供应商、订单/收货/入库/未入库数量、含税单价、金额、交货日期、销售单号 |
+| erp_sales_outstock | SAL_OUTSTOCK | 销售出库：客户、销售/库存组织、出库数量、仓库、金额、销售单号、签收数量 |
 | erp_inspections | QM_InspectBill | 检验单：检验/合格/不合格数量、结果、批次 |
 | erp_material_usage | PRD_PPBOM | 用料清单：应发/已领/补料/退料/报废/在制 |
 | erp_routes | ENG_ROUTE | 工艺路线：工序号、作业、操作时长 |

@@ -557,7 +557,7 @@
       <button class="ghost" onclick="testErp()">测试连接</button>
       <span id="erpAllMsg" class="msg"></span>
     </div>
-    <div class="hint">同步顺序：主数据 → 生产订单 → 标准工时 → 即时库存 → 生产汇报 → 生产入库 → 检验单 → 用料清单 → 工艺路线。重复同步按唯一键更新，不会产生重复数据。</div>
+    <div class="hint">同步顺序：主数据 → 生产订单 → 标准工时 → 即时库存 → 生产汇报 → 生产入库 → 采购订单 → 销售出库 → 检验单 → 用料清单 → 工艺路线。重复同步按唯一键更新，不会产生重复数据。</div>
   </div>
 
   <div class="card">
@@ -569,6 +569,8 @@
       <button class="ghost" onclick="syncErpPart('inventory','即时库存')">同步库存</button>
       <button class="ghost" onclick="syncErpPart('reports','生产汇报')">同步生产汇报</button>
       <button class="ghost" onclick="syncErpPart('instock','生产入库')">同步生产入库</button>
+      <button class="ghost" onclick="syncErpPart('purchase','采购订单')">同步采购订单</button>
+      <button class="ghost" onclick="syncErpPart('sales','销售出库')">同步销售出库</button>
       <button class="ghost" onclick="syncErpPart('inspections','检验单')">同步检验单</button>
       <button class="ghost" onclick="syncErpPart('usage','用料清单')">同步用料清单</button>
       <button class="ghost" onclick="syncErpPart('routes','工艺路线')">同步工艺路线</button>
@@ -771,6 +773,8 @@ async function loadErpSyncStatus() {
       <div class="kpi"><div class="label">库存批次</div><div class="value">${c.inventory_batches}</div></div>
       <div class="kpi"><div class="label">生产汇报</div><div class="value">${c.erp_production_reports}</div></div>
       <div class="kpi"><div class="label">生产入库</div><div class="value">${c.erp_production_instock || 0}</div></div>
+      <div class="kpi"><div class="label">采购订单</div><div class="value">${c.erp_purchase_orders || 0}</div></div>
+      <div class="kpi"><div class="label">销售出库</div><div class="value">${c.erp_sales_outstock || 0}</div></div>
       <div class="kpi"><div class="label">检验单</div><div class="value">${c.erp_inspections}</div></div>
       <div class="kpi"><div class="label">用料清单</div><div class="value">${c.erp_material_usage}</div></div>
       <div class="kpi"><div class="label">工艺路线</div><div class="value">${c.erp_routes}</div></div>`;
@@ -797,6 +801,8 @@ async function syncErpPart(type, label) {
     inventory: '/api/erp/sync/inventory',
     reports: '/api/erp/sync/reports',
     instock: '/api/erp/sync/instock',
+    purchase: '/api/erp/sync/purchase',
+    sales: '/api/erp/sync/sales',
     inspections: '/api/erp/sync/inspections',
     usage: '/api/erp/sync/usage',
     routes: '/api/erp/sync/routes'
@@ -1117,6 +1123,8 @@ async function loadDashboard() {
     <div class="kpi"><div class="label">检验合格率</div><div class="value">${qualityPass.toFixed(1)}%</div></div>
     <div class="kpi"><div class="label">ERP生产汇报</div><div class="value">${t.erp_reports || 0}</div></div>
     <div class="kpi"><div class="label">ERP生产入库</div><div class="value">${t.erp_instock_bills || 0}</div></div>
+    <div class="kpi"><div class="label">ERP采购订单</div><div class="value">${t.erp_purchase_bills || 0}</div></div>
+    <div class="kpi"><div class="label">ERP销售出库</div><div class="value">${t.erp_sales_bills || 0}</div></div>
     <div class="kpi"><div class="label">ERP检验单</div><div class="value">${t.erp_inspections || 0}</div></div>
     <div class="kpi"><div class="label">工单状态</div><div class="value" style="font-size:13px">${Object.entries(d.status_counts).map(([k,v])=>`${k} ${v}`).join(' · ')}</div></div>`;
 
