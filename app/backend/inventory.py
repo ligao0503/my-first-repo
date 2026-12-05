@@ -229,16 +229,226 @@ def wip() -> list:
         return [dict(row) for row in conn.execute(sql).fetchall()]
 
 
+def _next_no(prefix: str) -> str:
+    return f"{prefix}{datetime.now().strftime('%Y%m%d%H%M%S%f')}"
+
+
+def create_count(payload: dict) -> dict:
+    """创建盘点单；确认盘点时按实盘数调整库存并写流水。"""
+    items = payload.get("items") or []
+    if not isinstance(items, list) or not items:
+        raise ValueError("盘点明细不能为空")
+    work_date = str(payload.get("work_date") or datetime.now().date().isoformat())
+    location = str(payload.get("location") or "原料仓").strip()
+    operator = str(payload.get("operator") or "").strip()
+    status = str(payload.get("status") or "已确认").strip()
+    remark = str(payload.get("remark") or "").strip()
+    count_no = str(payload.get("count_no") or "").strip() or _next_no("PD")
+    now = datetime.now().isoformat(timespec="seconds")
+
+    with get_connection() as conn:
+        cursor = conn.execute(
+            """INSERT INTO inventory_counts(count_no,work_date,location,operator,status,remark,created_at)
+               VALUES(?,?,?,?,?,?,?)""",
+            (count_no, work_date, location, operator, status, remark, now),
+        )
+        count_id = cursor.lastrowid
+        adjusted = 0
+        for item in items:
+            material_code = str(item.get("material_code") or "").strip()
+            if not material_code:
+                raise ValueError("盘点明细缺少物料编码")
+            batch_no = str(item.get("batch_no") or "DEFAULT").strip() or "DEFAULT"
+            item_location = str(item.get("location") or location).strip()
+            try:
+                actual_qty = float(item.get("actual_qty"))
+            except (TypeError, ValueError):
+                raise ValueError("实盘数量必须是数字")
+            if actual_qty < 0:
+                raise ValueError("实盘数量不能小于 0")
+            row = conn.execute(
+                """SELECT quantity FROM inventory_batches
+                   WHERE material_code=? AND batch_no=? AND location=?""",
+                (material_code, batch_no, item_location),
+            ).fetchone()
+            book_qty = float(row["quantity"]) if row else 0.0
+            diff_qty = round(actual_qty - book_qty, 4)
+            conn.execute(
+                """INSERT INTO inventory_count_items(
+                    count_id,material_code,batch_no,location,book_qty,actual_qty,diff_qty,remark
+                ) VALUES(?,?,?,?,?,?,?,?)""",
+                (
+                    count_id,
+                    material_code,
+                    batch_no,
+                    item_location,
+                    book_qty,
+                    actual_qty,
+                    diff_qty,
+                    str(item.get("remark") or "").strip(),
+                ),
+            )
+            if status == "已确认":
+                _ensure_batch(conn, material_code, batch_no, item_location)
+                conn.execute(
+                    """UPDATE inventory_batches SET quantity=?
+                       WHERE material_code=? AND batch_no=? AND location=?""",
+                    (actual_qty, material_code, batch_no, item_location),
+                )
+                if abs(diff_qty) >= 0.0001:
+                    _add_ledger(
+                        conn,
+                        material_code,
+                        batch_no,
+                        "盘点调整",
+                        diff_qty,
+                        item_location,
+                        operator,
+                        "库存盘点",
+                        count_id,
+                        created_at=now,
+                    )
+                    adjusted += 1
+    return {
+        "message": "盘点单已保存" if status != "已确认" else "盘点已确认并调整库存",
+        "count_no": count_no,
+        "items": len(items),
+        "adjusted": adjusted,
+    }
+
+
+def count_detail(count_id: int) -> dict:
+    with get_connection() as conn:
+        header = conn.execute(
+            "SELECT * FROM inventory_counts WHERE id=?", (count_id,)
+        ).fetchone()
+        if not header:
+            raise ValueError("盘点单不存在")
+        items = conn.execute(
+            """SELECT i.*, m.name AS material_name
+               FROM inventory_count_items i
+               LEFT JOIN materials m ON i.material_code=m.material_code
+               WHERE i.count_id=? ORDER BY i.id""",
+            (count_id,),
+        ).fetchall()
+    result = dict(header)
+    result["items"] = [dict(row) for row in items]
+    return result
+
+
+def counts(limit: int = 100) -> list:
+    with get_connection() as conn:
+        rows = conn.execute(
+            """SELECT c.*, COUNT(i.id) AS item_count,
+                      COALESCE(SUM(i.diff_qty),0) AS diff_total
+               FROM inventory_counts c
+               LEFT JOIN inventory_count_items i ON i.count_id=c.id
+               GROUP BY c.id ORDER BY c.id DESC LIMIT ?""",
+            (limit,),
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def transfer(payload: dict) -> dict:
+    material_code = str(payload.get("material_code") or "").strip()
+    batch_no = str(payload.get("batch_no") or "DEFAULT").strip() or "DEFAULT"
+    from_location = str(payload.get("from_location") or "").strip()
+    to_location = str(payload.get("to_location") or "").strip()
+    operator = str(payload.get("operator") or "").strip()
+    work_date = str(payload.get("work_date") or datetime.now().date().isoformat())
+    remark = str(payload.get("remark") or "").strip()
+    if not material_code:
+        raise ValueError("物料编码不能为空")
+    if not from_location or not to_location:
+        raise ValueError("调出仓库和调入仓库不能为空")
+    if from_location == to_location:
+        raise ValueError("调出仓库与调入仓库不能相同")
+    try:
+        quantity = float(payload.get("quantity"))
+    except (TypeError, ValueError):
+        raise ValueError("调拨数量必须是数字")
+    if quantity <= 0:
+        raise ValueError("调拨数量必须大于 0")
+    transfer_no = str(payload.get("transfer_no") or "").strip() or _next_no("DB")
+    now = datetime.now().isoformat(timespec="seconds")
+
+    with get_connection() as conn:
+        source = conn.execute(
+            """SELECT quantity,unit FROM inventory_batches
+               WHERE material_code=? AND batch_no=? AND location=?""",
+            (material_code, batch_no, from_location),
+        ).fetchone()
+        if not source or float(source["quantity"]) < quantity:
+            raise ValueError(
+                f"调出批次库存不足：{material_code} / {batch_no} / {from_location}"
+            )
+        _ensure_batch(conn, material_code, batch_no, to_location, source["unit"] or "")
+        conn.execute(
+            """UPDATE inventory_batches SET quantity=quantity-?
+               WHERE material_code=? AND batch_no=? AND location=?""",
+            (quantity, material_code, batch_no, from_location),
+        )
+        conn.execute(
+            """UPDATE inventory_batches SET quantity=quantity+?
+               WHERE material_code=? AND batch_no=? AND location=?""",
+            (quantity, material_code, batch_no, to_location),
+        )
+        cursor = conn.execute(
+            """INSERT INTO inventory_transfers(
+                transfer_no,work_date,material_code,batch_no,from_location,to_location,
+                quantity,operator,remark,created_at
+               ) VALUES(?,?,?,?,?,?,?,?,?,?)""",
+            (
+                transfer_no,
+                work_date,
+                material_code,
+                batch_no,
+                from_location,
+                to_location,
+                quantity,
+                operator,
+                remark,
+                now,
+            ),
+        )
+        transfer_id = cursor.lastrowid
+        _add_ledger(
+            conn, material_code, batch_no, "调拨出库", quantity, from_location,
+            operator, "库存调拨", transfer_id, created_at=now,
+        )
+        _add_ledger(
+            conn, material_code, batch_no, "调拨入库", quantity, to_location,
+            operator, "库存调拨", transfer_id, created_at=now,
+        )
+    return {"message": "调拨成功", "transfer_no": transfer_no}
+
+
+def transfers(limit: int = 100) -> list:
+    with get_connection() as conn:
+        rows = conn.execute(
+            """SELECT t.*, m.name AS material_name
+               FROM inventory_transfers t
+               LEFT JOIN materials m ON t.material_code=m.material_code
+               ORDER BY t.id DESC LIMIT ?""",
+            (limit,),
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
 def summary() -> dict:
     with get_connection() as conn:
         stock = conn.execute("SELECT COALESCE(SUM(quantity),0) FROM inventory_batches").fetchone()[0]
         batch_count = conn.execute("SELECT COUNT(*) FROM inventory_batches").fetchone()[0]
         ledger_count = conn.execute("SELECT COUNT(*) FROM inventory_transactions").fetchone()[0]
+        count_count = conn.execute("SELECT COUNT(*) FROM inventory_counts").fetchone()[0]
+        transfer_count = conn.execute("SELECT COUNT(*) FROM inventory_transfers").fetchone()[0]
     rows = wip()
     return {
         "stock_qty": round(stock, 4),
         "batch_count": batch_count,
         "ledger_count": ledger_count,
+        "count_count": count_count,
+        "transfer_count": transfer_count,
         "wip_input": round(sum(row["input_qty"] for row in rows), 4),
         "wip_qty": round(sum(row["wip_qty"] for row in rows), 4),
         "unbalanced": sum(1 for row in rows if abs(row["diff_qty"]) >= 0.0001),

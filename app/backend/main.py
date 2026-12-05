@@ -1,13 +1,16 @@
+import shutil
 from datetime import datetime
 from io import BytesIO
 from pathlib import Path
 
-from fastapi import FastAPI, File, HTTPException, UploadFile
-from fastapi.responses import HTMLResponse, Response
+from fastapi import FastAPI, File, HTTPException, UploadFile, Request
+from fastapi import Response as FastAPIResponse
+from fastapi.responses import HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from openpyxl import load_workbook
 
-from .database import get_connection
+from .database import DB_PATH, get_connection
+from . import auth
 from . import erp
 from . import cost
 from . import attendance
@@ -17,11 +20,29 @@ from . import inventory
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 FRONTEND_DIR = BASE_DIR / "frontend"
+BACKUP_DIR = BASE_DIR / "data" / "backups"
 
 app = FastAPI(title="轻量 MES MVP", version="0.1.0")
 app.mount("/static", StaticFiles(directory=FRONTEND_DIR), name="static")
 INDEX_HTML = (FRONTEND_DIR / "index.html").read_text(encoding="utf-8")
 MOBILE_HTML = (FRONTEND_DIR / "mobile.html").read_text(encoding="utf-8")
+auth.init_auth()
+
+PUBLIC_API_PATHS = {"/api/health", "/api/auth/login", "/api/auth/me", "/api/auth/logout"}
+
+
+@app.middleware("http")
+async def auth_guard(request: Request, call_next):
+    path = request.url.path
+    if not path.startswith("/api/") or path in PUBLIC_API_PATHS or path.startswith("/api/auth/"):
+        return await call_next(request)
+    user = auth.current_user(request.cookies.get(auth.SESSION_COOKIE))
+    if not user:
+        return JSONResponse(status_code=401, content={"detail": "请先登录"})
+    if not auth.can(user["role"], path, request.method):
+        return JSONResponse(status_code=403, content={"detail": "当前角色无权限执行此操作"})
+    request.state.user = user
+    return await call_next(request)
 
 
 def rows_to_dicts(rows):
@@ -49,6 +70,89 @@ def mobile_index():
 @app.get("/api/health")
 def health():
     return {"ok": True, "service": "mes-mvp"}
+
+
+@app.get("/api/auth/me")
+def auth_me(request: Request):
+    user = auth.current_user(request.cookies.get(auth.SESSION_COOKIE))
+    if not user:
+        raise HTTPException(status_code=401, detail="未登录")
+    return user
+
+
+@app.post("/api/auth/login")
+def auth_login(payload: dict, response: FastAPIResponse):
+    username = str(payload.get("username") or "").strip()
+    password = str(payload.get("password") or "")
+    user = auth.authenticate(username, password)
+    if not user:
+        raise HTTPException(status_code=400, detail="账号或密码错误")
+    token = auth.create_session(username)
+    response.set_cookie(
+        auth.SESSION_COOKIE,
+        token,
+        max_age=auth.SESSION_HOURS * 3600,
+        httponly=True,
+        samesite="lax",
+    )
+    return user
+
+
+@app.post("/api/auth/logout")
+def auth_logout(request: Request, response: FastAPIResponse):
+    auth.delete_session(request.cookies.get(auth.SESSION_COOKIE))
+    response.delete_cookie(auth.SESSION_COOKIE)
+    return {"ok": True}
+
+
+@app.post("/api/auth/change-password")
+def auth_change_password(request: Request, payload: dict):
+    user = auth.current_user(request.cookies.get(auth.SESSION_COOKIE))
+    if not user:
+        raise HTTPException(status_code=401, detail="未登录")
+    try:
+        auth.change_password(
+            user["username"],
+            str(payload.get("old_password") or ""),
+            str(payload.get("new_password") or ""),
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return {"message": "密码已更新，请重新登录"}
+
+
+@app.get("/api/users")
+def list_users():
+    return auth.list_users()
+
+
+@app.post("/api/users/{username}/active")
+def set_user_active(username: str, payload: dict):
+    auth.set_user_active(username, bool(payload.get("active")))
+    return {"message": "用户状态已更新"}
+
+
+@app.post("/api/backup")
+def create_backup():
+    BACKUP_DIR.mkdir(parents=True, exist_ok=True)
+    name = f"mes_{datetime.now().strftime('%Y%m%d_%H%M%S')}.db"
+    target = BACKUP_DIR / name
+    shutil.copy2(DB_PATH, target)
+    return {"message": "数据库备份完成", "name": name, "size": target.stat().st_size}
+
+
+@app.get("/api/backups")
+def list_backups():
+    BACKUP_DIR.mkdir(parents=True, exist_ok=True)
+    files = []
+    for path in sorted(BACKUP_DIR.glob("mes_*.db"), reverse=True):
+        stat = path.stat()
+        files.append({
+            "name": path.name,
+            "size": stat.st_size,
+            "created_at": datetime.fromtimestamp(stat.st_mtime).isoformat(timespec="seconds"),
+        })
+    return files
 
 
 @app.get("/api/work-orders")
@@ -424,82 +528,87 @@ def erp_sync_status():
     return erp.sync_status()
 
 
+@app.get("/api/erp/reconcile")
+def erp_reconcile():
+    return erp.reconcile()
+
+
 @app.post("/api/erp/sync/master")
-def erp_sync_master():
+def erp_sync_master(start_date: str | None = None, end_date: str | None = None, max_rows: int = 200000):
     try:
-        return erp.sync_master_data(erp.load_config())
+        return erp.sync_master_data(erp.load_config(), start_date=start_date, end_date=end_date, max_rows=max_rows)
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 
 
 @app.post("/api/erp/sync/inventory")
-def erp_sync_inventory():
+def erp_sync_inventory(start_date: str | None = None, end_date: str | None = None, max_rows: int = 200000):
     try:
-        return erp.sync_inventory(erp.load_config())
+        return erp.sync_inventory(erp.load_config(), start_date=start_date, end_date=end_date, max_rows=max_rows)
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 
 
 @app.post("/api/erp/sync/reports")
-def erp_sync_reports():
+def erp_sync_reports(start_date: str | None = None, end_date: str | None = None, max_rows: int = 200000):
     try:
-        return erp.sync_production_reports(erp.load_config())
+        return erp.sync_production_reports(erp.load_config(), start_date=start_date, end_date=end_date, max_rows=max_rows)
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 
 
 @app.post("/api/erp/sync/instock")
-def erp_sync_instock():
+def erp_sync_instock(start_date: str | None = None, end_date: str | None = None, max_rows: int = 200000):
     try:
-        return erp.sync_production_instock(erp.load_config())
+        return erp.sync_production_instock(erp.load_config(), start_date=start_date, end_date=end_date, max_rows=max_rows)
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 
 
 @app.post("/api/erp/sync/purchase")
-def erp_sync_purchase():
+def erp_sync_purchase(start_date: str | None = None, end_date: str | None = None, max_rows: int = 200000):
     try:
-        return erp.sync_purchase_orders(erp.load_config())
+        return erp.sync_purchase_orders(erp.load_config(), start_date=start_date, end_date=end_date, max_rows=max_rows)
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 
 
 @app.post("/api/erp/sync/sales")
-def erp_sync_sales():
+def erp_sync_sales(start_date: str | None = None, end_date: str | None = None, max_rows: int = 200000):
     try:
-        return erp.sync_sales_outstock(erp.load_config())
+        return erp.sync_sales_outstock(erp.load_config(), start_date=start_date, end_date=end_date, max_rows=max_rows)
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 
 
 @app.post("/api/erp/sync/inspections")
-def erp_sync_inspections():
+def erp_sync_inspections(start_date: str | None = None, end_date: str | None = None, max_rows: int = 200000):
     try:
-        return erp.sync_inspections(erp.load_config())
+        return erp.sync_inspections(erp.load_config(), start_date=start_date, end_date=end_date, max_rows=max_rows)
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 
 
 @app.post("/api/erp/sync/usage")
-def erp_sync_usage():
+def erp_sync_usage(start_date: str | None = None, end_date: str | None = None, max_rows: int = 200000):
     try:
-        return erp.sync_material_usage(erp.load_config())
+        return erp.sync_material_usage(erp.load_config(), start_date=start_date, end_date=end_date, max_rows=max_rows)
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 
 
 @app.post("/api/erp/sync/routes")
-def erp_sync_routes():
+def erp_sync_routes(start_date: str | None = None, end_date: str | None = None, max_rows: int = 200000):
     try:
-        return erp.sync_routes(erp.load_config())
+        return erp.sync_routes(erp.load_config(), start_date=start_date, end_date=end_date, max_rows=max_rows)
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 
 
 @app.post("/api/erp/sync/all")
-def erp_sync_all():
+def erp_sync_all(start_date: str | None = None, end_date: str | None = None, max_rows: int = 200000):
     try:
-        return erp.sync_all(erp.load_config())
+        return erp.sync_all(erp.load_config(), start_date=start_date, end_date=end_date, max_rows=max_rows)
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 
@@ -702,5 +811,39 @@ def inventory_summary():
 def receive_inventory(payload: dict):
     try:
         return inventory.receive(payload)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@app.get("/api/inventory/counts")
+def list_inventory_counts(limit: int = 100):
+    return inventory.counts(limit)
+
+
+@app.get("/api/inventory/counts/{count_id}")
+def get_inventory_count(count_id: int):
+    try:
+        return inventory.count_detail(count_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+
+
+@app.post("/api/inventory/counts")
+def create_inventory_count(payload: dict):
+    try:
+        return inventory.create_count(payload)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@app.get("/api/inventory/transfers")
+def list_inventory_transfers(limit: int = 100):
+    return inventory.transfers(limit)
+
+
+@app.post("/api/inventory/transfers")
+def create_inventory_transfer(payload: dict):
+    try:
+        return inventory.transfer(payload)
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc))

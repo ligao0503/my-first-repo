@@ -1,4 +1,5 @@
 import json
+import re
 from datetime import datetime
 from pathlib import Path
 
@@ -172,7 +173,20 @@ def _query_rows(
     return rows
 
 
-def _paged_rows(config, session, form_id, field_keys, filter_string="", order_string="", page_size=1000, max_rows=50000):
+def _date_filter(start_date=None, end_date=None, field_name="FDate") -> str:
+    """构造 K3Cloud 日期过滤串；日期仅接受 YYYY-MM-DD，避免注入。"""
+    parts = []
+    for label, value, op in (("start", start_date, ">="), ("end", end_date, "<=")):
+        if not value:
+            continue
+        text = str(value).strip()
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", text):
+            raise ValueError(f"{label} 日期格式必须为 YYYY-MM-DD")
+        parts.append(f"{field_name} {op} '{text}'")
+    return " AND ".join(parts)
+
+
+def _paged_rows(config, session, form_id, field_keys, filter_string="", order_string="", page_size=1000, max_rows=200000):
     rows = []
     start = 0
     while start < max_rows:
@@ -261,11 +275,11 @@ USAGE_FIELDS = (
 ROUTE_FIELDS = "FNumber,FName,FMATERIALID.FNumber,FOperNumber,FProcessId.FName,FAllocateWorkTime"
 
 
-def sync_master_data(config: dict, session=None) -> dict:
+def sync_master_data(config: dict, session=None, start_date: str | None = None, end_date: str | None = None, max_rows: int = 200000) -> dict:
     sess = session or _session_and_login(config)
-    materials = _paged_rows(config, sess, "BD_MATERIAL", MASTER_MATERIAL_FIELDS, order_string="FNumber ASC")
-    employees = _paged_rows(config, sess, "BD_Empinfo", MASTER_EMPLOYEE_FIELDS, order_string="FNumber ASC")
-    suppliers = _paged_rows(config, sess, "BD_SUPPLIER", MASTER_SUPPLIER_FIELDS, order_string="FNumber ASC")
+    materials = _paged_rows(config, sess, "BD_MATERIAL", MASTER_MATERIAL_FIELDS, order_string="FNumber ASC", max_rows=max_rows)
+    employees = _paged_rows(config, sess, "BD_Empinfo", MASTER_EMPLOYEE_FIELDS, order_string="FNumber ASC", max_rows=max_rows)
+    suppliers = _paged_rows(config, sess, "BD_SUPPLIER", MASTER_SUPPLIER_FIELDS, order_string="FNumber ASC", max_rows=max_rows)
     now = datetime.now().isoformat(timespec="seconds")
     imported = 0
     with get_connection() as conn:
@@ -313,9 +327,9 @@ def sync_master_data(config: dict, session=None) -> dict:
     return result
 
 
-def sync_inventory(config: dict, session=None) -> dict:
+def sync_inventory(config: dict, session=None, start_date: str | None = None, end_date: str | None = None, max_rows: int = 200000) -> dict:
     sess = session or _session_and_login(config)
-    rows = _paged_rows(config, sess, "STK_Inventory", INVENTORY_FIELDS, order_string="FMaterialId.FNumber ASC")
+    rows = _paged_rows(config, sess, "STK_Inventory", INVENTORY_FIELDS, order_string="FMaterialId.FNumber ASC", max_rows=max_rows)
     now = datetime.now().isoformat(timespec="seconds")
     imported = 0
     with get_connection() as conn:
@@ -342,9 +356,9 @@ def sync_inventory(config: dict, session=None) -> dict:
     return result
 
 
-def sync_production_reports(config: dict, session=None) -> dict:
+def sync_production_reports(config: dict, session=None, start_date: str | None = None, end_date: str | None = None, max_rows: int = 200000) -> dict:
     sess = session or _session_and_login(config)
-    rows = _paged_rows(config, sess, "PRD_MORPT", REPORT_FIELDS, order_string="FDate DESC")
+    rows = _paged_rows(config, sess, "PRD_MORPT", REPORT_FIELDS, filter_string=_date_filter(start_date, end_date), order_string="FDate DESC", max_rows=max_rows)
     now = datetime.now().isoformat(timespec="seconds")
     imported = 0
     updated = 0
@@ -397,14 +411,16 @@ def sync_production_reports(config: dict, session=None) -> dict:
     return result
 
 
-def sync_production_instock(config: dict, session=None) -> dict:
+def sync_production_instock(config: dict, session=None, start_date: str | None = None, end_date: str | None = None, max_rows: int = 200000) -> dict:
     sess = session or _session_and_login(config)
     rows = _paged_rows(
         config,
         sess,
         "PRD_INSTOCK",
         PRODUCTION_INSTOCK_FIELDS,
+        filter_string=_date_filter(start_date, end_date),
         order_string="FDate DESC",
+        max_rows=max_rows,
     )
     now = datetime.now().isoformat(timespec="seconds")
     imported = 0
@@ -479,9 +495,9 @@ def sync_production_instock(config: dict, session=None) -> dict:
     return result
 
 
-def sync_purchase_orders(config: dict, session=None) -> dict:
+def sync_purchase_orders(config: dict, session=None, start_date: str | None = None, end_date: str | None = None, max_rows: int = 200000) -> dict:
     sess = session or _session_and_login(config)
-    rows = _paged_rows(config, sess, "PUR_PurchaseOrder", PURCHASE_ORDER_FIELDS, order_string="FDate DESC")
+    rows = _paged_rows(config, sess, "PUR_PurchaseOrder", PURCHASE_ORDER_FIELDS, filter_string=_date_filter(start_date, end_date), order_string="FDate DESC", max_rows=max_rows)
     now = datetime.now().isoformat(timespec="seconds")
     imported = 0
     updated = 0
@@ -546,9 +562,9 @@ def sync_purchase_orders(config: dict, session=None) -> dict:
     return result
 
 
-def sync_sales_outstock(config: dict, session=None) -> dict:
+def sync_sales_outstock(config: dict, session=None, start_date: str | None = None, end_date: str | None = None, max_rows: int = 200000) -> dict:
     sess = session or _session_and_login(config)
-    rows = _paged_rows(config, sess, "SAL_OUTSTOCK", SALES_OUTSTOCK_FIELDS, order_string="FDate DESC")
+    rows = _paged_rows(config, sess, "SAL_OUTSTOCK", SALES_OUTSTOCK_FIELDS, filter_string=_date_filter(start_date, end_date), order_string="FDate DESC", max_rows=max_rows)
     now = datetime.now().isoformat(timespec="seconds")
     imported = 0
     updated = 0
@@ -612,9 +628,9 @@ def sync_sales_outstock(config: dict, session=None) -> dict:
     return result
 
 
-def sync_inspections(config: dict, session=None) -> dict:
+def sync_inspections(config: dict, session=None, start_date: str | None = None, end_date: str | None = None, max_rows: int = 200000) -> dict:
     sess = session or _session_and_login(config)
-    rows = _paged_rows(config, sess, "QM_InspectBill", INSPECTION_FIELDS, order_string="FDate DESC")
+    rows = _paged_rows(config, sess, "QM_InspectBill", INSPECTION_FIELDS, filter_string=_date_filter(start_date, end_date), order_string="FDate DESC", max_rows=max_rows)
     result_map = {"1": "合格", "2": "不合格", "3": "让步接收", "4": "报废"}
     now = datetime.now().isoformat(timespec="seconds")
     imported = 0
@@ -668,9 +684,9 @@ def sync_inspections(config: dict, session=None) -> dict:
     return result
 
 
-def sync_material_usage(config: dict, session=None) -> dict:
+def sync_material_usage(config: dict, session=None, start_date: str | None = None, end_date: str | None = None, max_rows: int = 200000) -> dict:
     sess = session or _session_and_login(config)
-    rows = _paged_rows(config, sess, "PRD_PPBOM", USAGE_FIELDS, order_string="FMOBillNO ASC")
+    rows = _paged_rows(config, sess, "PRD_PPBOM", USAGE_FIELDS, order_string="FMOBillNO ASC", max_rows=max_rows)
     now = datetime.now().isoformat(timespec="seconds")
     imported = 0
     updated = 0
@@ -718,9 +734,9 @@ def sync_material_usage(config: dict, session=None) -> dict:
     return result
 
 
-def sync_routes(config: dict, session=None) -> dict:
+def sync_routes(config: dict, session=None, start_date: str | None = None, end_date: str | None = None, max_rows: int = 200000) -> dict:
     sess = session or _session_and_login(config)
-    rows = _paged_rows(config, sess, "ENG_ROUTE", ROUTE_FIELDS, order_string="FNumber ASC")
+    rows = _paged_rows(config, sess, "ENG_ROUTE", ROUTE_FIELDS, order_string="FNumber ASC", max_rows=max_rows)
     now = datetime.now().isoformat(timespec="seconds")
     imported = 0
     with get_connection() as conn:
@@ -744,21 +760,27 @@ def sync_routes(config: dict, session=None) -> dict:
     return result
 
 
-def sync_all(config: dict) -> dict:
+def sync_all(
+    config: dict,
+    start_date: str | None = None,
+    end_date: str | None = None,
+    max_rows: int = 200000,
+) -> dict:
     session = _session_and_login(config)
+    date_args = (start_date, end_date, max_rows)
     steps = {}
-    steps["主数据"] = sync_master_data(config, session)
+    steps["主数据"] = sync_master_data(config, session, max_rows=max_rows)
     steps["工单"] = fetch_work_orders(config)
     steps["标准工时"] = fetch_std_hours(config)
-    steps["即时库存"] = sync_inventory(config, session)
-    steps["生产汇报"] = sync_production_reports(config, session)
-    steps["生产入库"] = sync_production_instock(config, session)
-    steps["采购订单"] = sync_purchase_orders(config, session)
-    steps["销售出库"] = sync_sales_outstock(config, session)
-    steps["检验单"] = sync_inspections(config, session)
-    steps["用料清单"] = sync_material_usage(config, session)
-    steps["工艺路线"] = sync_routes(config, session)
-    return {"message": "ERP 全量同步完成", "steps": steps}
+    steps["即时库存"] = sync_inventory(config, session, max_rows=max_rows)
+    steps["生产汇报"] = sync_production_reports(config, session, *date_args)
+    steps["生产入库"] = sync_production_instock(config, session, *date_args)
+    steps["采购订单"] = sync_purchase_orders(config, session, *date_args)
+    steps["销售出库"] = sync_sales_outstock(config, session, *date_args)
+    steps["检验单"] = sync_inspections(config, session, *date_args)
+    steps["用料清单"] = sync_material_usage(config, session, max_rows=max_rows)
+    steps["工艺路线"] = sync_routes(config, session, max_rows=max_rows)
+    return {"message": "ERP 同步完成", "start_date": start_date, "end_date": end_date, "steps": steps}
 
 
 def sync_status() -> dict:
@@ -783,6 +805,62 @@ def sync_status() -> dict:
             "SELECT sync_type,rows,imported,updated,skipped,message,created_at FROM erp_sync_log ORDER BY id DESC LIMIT 8"
         ).fetchall()]
     return {"counts": counts, "logs": logs}
+
+
+def reconcile() -> dict:
+    """ERP 落地数据与 MES 执行数据的口径对账；差异不代表错误，需结合备注判断。"""
+    with get_connection() as conn:
+        def one(sql, default=0):
+            row = conn.execute(sql).fetchone()
+            return row[0] if row and row[0] is not None else default
+
+        items = [
+            {
+                "项目": "生产汇报记录数",
+                "ERP": one("SELECT COUNT(*) FROM erp_production_reports"),
+                "MES": one("SELECT COUNT(*) FROM work_reports"),
+                "单位": "条",
+                "口径说明": "ERP 按汇报单明细，MES 按报工明细；导入范围不同会有差异",
+            },
+            {
+                "项目": "合格数量",
+                "ERP": round(one("SELECT COALESCE(SUM(qua_qty),0) FROM erp_production_reports"), 2),
+                "MES": round(one("SELECT COALESCE(SUM(ok_qty),0) FROM work_reports"), 2),
+                "单位": "件",
+                "口径说明": "ERP 汇报合格数 vs MES 报工合格数",
+            },
+            {
+                "项目": "生产入库数量",
+                "ERP": round(one("SELECT COALESCE(SUM(real_qty),0) FROM erp_production_instock"), 2),
+                "MES": round(one("SELECT COALESCE(SUM(ok_qty),0) FROM work_reports"), 2),
+                "单位": "件",
+                "口径说明": "ERP 实收数量 vs MES 报工合格数；含跨期和直接入库差异",
+            },
+            {
+                "项目": "检验记录数",
+                "ERP": one("SELECT COUNT(*) FROM erp_inspections"),
+                "MES": one("SELECT COUNT(*) FROM quality_records"),
+                "单位": "条",
+                "口径说明": "ERP 检验单 vs MES 自建检验记录",
+            },
+            {
+                "项目": "用料清单记录数",
+                "ERP": one("SELECT COUNT(*) FROM erp_material_usage"),
+                "MES": one("SELECT COUNT(*) FROM material_transactions"),
+                "单位": "条",
+                "口径说明": "ERP PPBOM 用料明细 vs MES 物料事务明细",
+            },
+            {
+                "项目": "ERP 工单数",
+                "ERP": one("SELECT COUNT(*) FROM work_orders WHERE k3_order_no IS NOT NULL"),
+                "MES": one("SELECT COUNT(*) FROM work_orders"),
+                "单位": "张",
+                "口径说明": "MES 中来自 K3Cloud 的工单 vs 全部工单",
+            },
+        ]
+    for item in items:
+        item["差异"] = round(float(item["ERP"]) - float(item["MES"]), 2)
+    return {"items": items, "generated_at": datetime.now().isoformat(timespec="seconds")}
 
 
 def fetch_work_orders(config: dict) -> dict:

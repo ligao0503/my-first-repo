@@ -54,6 +54,17 @@
   .status-chip { color: var(--green); background: var(--green-light); border-color: #BBF7D0; }
   .pulse { width: 7px; height: 7px; border-radius: 50%; background: #22C55E; box-shadow: 0 0 0 3px rgba(34,197,94,.15); }
   .avatar { width: 34px; height: 34px; border-radius: 10px; background: linear-gradient(135deg,#0F172A,#334155); color: #fff; display: grid; place-items: center; font-size: 12px; font-weight: 700; }
+  .user-chip { display: flex; align-items: center; gap: 9px; padding-left: 4px; }
+  .user-chip span { display: block; font-size: 12px; font-weight: 650; line-height: 1.2; }
+  .user-chip small { display: block; font-size: 10.5px; color: var(--muted); margin-top: 3px; }
+  .login-overlay { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; background: rgba(11,18,32,.56); backdrop-filter: blur(8px); }
+  .login-card { width: min(420px, calc(100vw - 36px)); background: #fff; border-radius: 18px; padding: 28px; box-shadow: 0 24px 70px rgba(11,18,32,.28); }
+  .login-card h2 { margin: 0 0 6px; font-size: 20px; }
+  .login-card p { margin: 0 0 22px; color: var(--muted); font-size: 12px; }
+  .login-card .row { margin-bottom: 14px; }
+  .login-card label { flex: 1; }
+  .login-card input { width: 100%; }
+  .login-error { min-height: 18px; color: var(--red); font-size: 12px; margin-top: 8px; }
   main { padding: 24px 30px 48px; max-width: 1520px; margin: 0 auto; }
   section { display: none; animation: fadeUp .28s ease; }
   section.active { display: block; }
@@ -68,6 +79,8 @@
   input, select { height: 38px; border: 1px solid var(--border-strong); border-radius: 10px; padding: 0 11px; font-size: 13px; background: #F8FAFC; color: var(--text); outline: none; transition: .16s ease; min-width: 0; }
   input:focus, select:focus { border-color: #60A5FA; background: #fff; box-shadow: 0 0 0 3px rgba(37,99,235,.12); }
   input[type="file"] { padding: 7px 11px; height: auto; background: #fff; }
+  textarea { width: 100%; border: 1px solid var(--border-strong); border-radius: 10px; padding: 10px 11px; font-size: 13px; background: #F8FAFC; color: var(--text); outline: none; resize: vertical; }
+  textarea:focus { border-color: #60A5FA; background: #fff; box-shadow: 0 0 0 3px rgba(37,99,235,.12); }
   button { border: 1px solid var(--border-strong); background: #fff; color: var(--text); border-radius: 10px; padding: 9px 15px; cursor: pointer; font-size: 13px; font-weight: 600; transition: .16s ease; box-shadow: 0 1px 1px rgba(15,23,42,.03); }
   button:hover { border-color: #94A3B8; transform: translateY(-1px); }
   button:active { transform: none; }
@@ -144,6 +157,7 @@
     <button data-tab="finance">业财融合</button>
     <button data-tab="material">物料防呆</button>
     <button data-tab="inventory">库存台账</button>
+    <button data-tab="inventory-ops">库存作业</button>
     <button data-tab="quality">质量追溯</button>
   </nav>
 
@@ -168,7 +182,11 @@
   <div class="top-actions">
     <div class="date-chip" id="todayText"></div>
     <div class="status-chip"><span class="pulse"></span><span>系统在线</span></div>
-    <div class="avatar">运</div>
+    <div class="user-chip">
+      <div class="avatar" id="userAvatar">运</div>
+      <div><span id="userName">未登录</span><small id="userRole">--</small></div>
+    </div>
+    <button class="ghost" onclick="logout()" title="退出登录">退出</button>
   </div>
 </header>
 
@@ -497,6 +515,49 @@
   </div>
 </section>
 
+<section id="tab-inventory-ops">
+  <div class="card">
+    <h2>库存盘点</h2>
+    <div class="row">
+      <label>盘点日期 <input id="countDate" type="date" /></label>
+      <label>默认库位 <input id="countLocation" value="原料仓" /></label>
+      <label>盘点人 <input id="countOperator" placeholder="姓名" /></label>
+    </div>
+    <div class="row">
+      <label style="flex:1">盘点明细（每行：物料编码,批次,实盘数量,备注）<textarea id="countItems" rows="4" placeholder="M1001,DEFAULT,120,月末盘点"></textarea></label>
+    </div>
+    <div class="row">
+      <button class="primary" onclick="createCount()">确认盘点并调整库存</button>
+      <span id="countMsg" class="msg"></span>
+    </div>
+    <div class="hint">确认后系统按实盘数量覆盖账面库存，差异自动生成盘点调整流水。</div>
+  </div>
+
+  <div class="card">
+    <h2>盘点记录</h2>
+    <table><thead><tr><th>盘点单号</th><th>日期</th><th>库位</th><th>盘点人</th><th>明细数</th><th>差异合计</th><th>状态</th></tr></thead><tbody id="countRows"></tbody></table>
+  </div>
+
+  <div class="card">
+    <h2>仓间调拨</h2>
+    <div class="row">
+      <label>物料编码 <input id="tfMaterial" placeholder="如 M1001" /></label>
+      <label>批次号 <input id="tfBatch" value="DEFAULT" /></label>
+      <label>调出仓 <input id="tfFrom" value="原料仓" /></label>
+      <label>调入仓 <input id="tfTo" value="成品仓" /></label>
+      <label>数量 <input id="tfQty" type="number" min="0" step="1" value="0" /></label>
+      <label>操作人 <input id="tfOperator" placeholder="姓名" /></label>
+      <button class="primary" onclick="createTransfer()">确认调拨</button>
+      <span id="tfMsg" class="msg"></span>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>调拨记录</h2>
+    <table><thead><tr><th>调拨单号</th><th>日期</th><th>物料</th><th>批次</th><th>调出仓</th><th>调入仓</th><th>数量</th><th>操作人</th></tr></thead><tbody id="transferRows"></tbody></table>
+  </div>
+</section>
+
 <section id="tab-quality">
   <div class="card">
     <h2>质量概览</h2>
@@ -553,11 +614,14 @@
   <div class="card">
     <h2>一键全量同步</h2>
     <div class="row">
-      <button class="primary" onclick="syncErpAll()">从 K3Cloud 全量同步</button>
+      <label>开始日期 <input id="erpStartDate" type="date" /></label>
+      <label>结束日期 <input id="erpEndDate" type="date" /></label>
+      <label>最大行数 <input id="erpMaxRows" type="number" min="1000" step="1000" value="200000" /></label>
+      <button class="primary" onclick="syncErpAll()">从 K3Cloud 同步</button>
       <button class="ghost" onclick="testErp()">测试连接</button>
       <span id="erpAllMsg" class="msg"></span>
     </div>
-    <div class="hint">同步顺序：主数据 → 生产订单 → 标准工时 → 即时库存 → 生产汇报 → 生产入库 → 采购订单 → 销售出库 → 检验单 → 用料清单 → 工艺路线。重复同步按唯一键更新，不会产生重复数据。</div>
+    <div class="hint">留空日期表示按最大行数同步；填写日期后按单据日期增量同步。同步顺序：主数据 → 生产订单 → 标准工时 → 即时库存 → 生产汇报 → 生产入库 → 采购订单 → 销售出库 → 检验单 → 用料清单 → 工艺路线。重复同步按唯一键更新。</div>
   </div>
 
   <div class="card">
@@ -600,8 +664,28 @@
   </div>
 
   <div class="card">
+    <h2>ERP ↔ MES 对账表</h2>
+    <div class="row">
+      <button class="ghost" onclick="loadErpReconcile()">重新对账</button>
+      <span id="reconcileMsg" class="msg"></span>
+    </div>
+    <table><thead><tr><th>项目</th><th>ERP</th><th>MES</th><th>差异</th><th>单位</th><th>口径说明</th></tr></thead><tbody id="reconcileRows"></tbody></table>
+  </div>
+
+  <div class="card">
     <h2>同步日志</h2>
     <table><thead><tr><th>时间</th><th>数据类型</th><th>读取行数</th><th>新增</th><th>更新</th><th>跳过</th><th>结果</th></tr></thead><tbody id="erpLogRows"></tbody></table>
+  </div>
+
+  <div class="card">
+    <h2>数据备份</h2>
+    <div class="row">
+      <button class="primary" onclick="createBackup()">立即备份数据库</button>
+      <button class="ghost" onclick="loadBackups()">刷新备份列表</button>
+      <span id="backupMsg" class="msg"></span>
+    </div>
+    <table><thead><tr><th>备份文件</th><th>大小</th><th>创建时间</th></tr></thead><tbody id="backupRows"></tbody></table>
+    <div class="hint">备份保存在 app/data/backups，不提交 GitHub。正式上线时建议每天定时执行备份脚本。</div>
   </div>
 
   <div class="card">
@@ -633,8 +717,93 @@
 </div>
 </div>
 
+<div id="loginOverlay" class="login-overlay">
+  <div class="login-card">
+    <h2>格立光电 · 运营中心</h2>
+    <p>请使用本地 MES 账号登录，不同角色看到的功能不同。</p>
+    <div class="row">
+      <label>用户名<input id="loginUser" value="admin" autocomplete="username" /></label>
+    </div>
+    <div class="row">
+      <label>密码<input id="loginPass" type="password" value="Admin@123" autocomplete="current-password" /></label>
+    </div>
+    <button class="primary" onclick="login()">登录</button>
+    <div id="loginError" class="login-error"></div>
+  </div>
+</div>
+
 <script>
 const $ = (id) => document.getElementById(id);
+
+let currentUser = null;
+const TAB_ROLES = {
+  dashboard: ['admin', 'leader', 'worker', 'qc', 'finance'],
+  orders: ['admin', 'leader', 'worker', 'qc', 'finance'],
+  report: ['admin', 'leader', 'worker'],
+  mobile: ['admin', 'leader', 'worker'],
+  cost: ['admin', 'leader', 'finance'],
+  finance: ['admin', 'finance'],
+  material: ['admin', 'leader', 'worker'],
+  inventory: ['admin', 'leader'],
+  'inventory-ops': ['admin', 'leader'],
+  quality: ['admin', 'leader', 'qc'],
+  erp: ['admin']
+};
+
+function showLogin(message = '') {
+  $('loginOverlay').style.display = 'grid';
+  $('loginError').textContent = message;
+}
+
+async function login() {
+  $('loginError').textContent = '';
+  try {
+    const res = await fetch('/api/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: $('loginUser').value.trim(), password: $('loginPass').value })
+    });
+    if (!res.ok) {
+      const text = await res.text();
+      let detail = text;
+      try { detail = JSON.parse(text).detail || text; } catch (e) {}
+      throw new Error(detail);
+    }
+    $('loginOverlay').style.display = 'none';
+    await initAuth();
+  } catch (e) {
+    $('loginError').textContent = e.message;
+  }
+}
+
+async function logout() {
+  await fetch('/api/auth/logout', { method: 'POST' }).catch(() => {});
+  currentUser = null;
+  showLogin();
+}
+
+function applyRoleUi() {
+  if (!currentUser) return;
+  $('userName').textContent = currentUser.display_name;
+  $('userRole').textContent = currentUser.role_label;
+  $('userAvatar').textContent = currentUser.display_name.slice(0, 1);
+  document.querySelectorAll('nav button').forEach(b => {
+    b.style.display = (TAB_ROLES[b.dataset.tab] || []).includes(currentUser.role) ? '' : 'none';
+  });
+  const activeBtn = document.querySelector('nav button.active');
+  if (activeBtn && activeBtn.style.display === 'none') switchTab('dashboard');
+}
+
+async function initAuth() {
+  try {
+    currentUser = await api('/api/auth/me');
+    $('loginOverlay').style.display = 'none';
+    applyRoleUi();
+    await loadAll();
+  } catch (e) {
+    showLogin();
+  }
+}
 
 const pageMeta = {
   orders: { title: '工单管理', desc: '统一导入、跟踪与查询生产工单' },
@@ -645,6 +814,7 @@ const pageMeta = {
   finance: { title: '业财融合', desc: '按产品型号和销售单号归集实际人工成本与标准差异' },
   material: { title: '物料防呆', desc: '领补退废与报工数量整组校验，差异不为零禁止提交' },
   inventory: { title: '库存台账', desc: '批次库存、出入库流水与在制物料统计' },
+  'inventory-ops': { title: '库存作业', desc: '盘点调整与仓间调拨，库存差异全部留痕' },
   quality: { title: '质量追溯', desc: '检验单、不良处理闭环与工单-工序-人员-批次全链路追溯' },
   erp: { title: 'ERP 数据中台', desc: '以 K3Cloud 为唯一主数据源，全量同步主数据、工单、库存、汇报、质量与用料' }
 };
@@ -654,6 +824,7 @@ async function api(url, options = {}) {
   if (!res.ok) {
     let text = await res.text();
     try { text = JSON.parse(text).detail || text; } catch (e) {}
+    if (res.status === 401) showLogin('登录已过期，请重新登录');
     throw new Error(text);
   }
   return res.json();
@@ -784,10 +955,30 @@ async function loadErpSyncStatus() {
   } catch (e) { setMsg('erpAllMsg', '状态加载失败：' + e.message, false); }
 }
 
+function erpSyncQuery() {
+  const p = new URLSearchParams();
+  if ($('erpStartDate').value) p.set('start_date', $('erpStartDate').value);
+  if ($('erpEndDate').value) p.set('end_date', $('erpEndDate').value);
+  if ($('erpMaxRows').value) p.set('max_rows', $('erpMaxRows').value);
+  const q = p.toString();
+  return q ? '?' + q : '';
+}
+
+async function loadErpReconcile() {
+  try {
+    const r = await api('/api/erp/reconcile');
+    $('reconcileRows').innerHTML = r.items.map(i => `
+      <tr><td>${i['项目']}</td><td>${i['ERP']}</td><td>${i['MES']}</td>
+      <td style="color:${Math.abs(i['差异']) > 0 ? 'var(--red)' : 'var(--green)'}">${i['差异']}</td>
+      <td>${i['单位']}</td><td>${i['口径说明']}</td></tr>`).join('');
+    setMsg('reconcileMsg', `对账时间：${r.generated_at.slice(5,16)}`);
+  } catch (e) { setMsg('reconcileMsg', '对账失败：' + e.message, false); }
+}
+
 async function syncErpAll() {
   setMsg('erpAllMsg', '正在同步，请稍候…');
   try {
-    const r = await api('/api/erp/sync/all', { method: 'POST' });
+    const r = await api('/api/erp/sync/all' + erpSyncQuery(), { method: 'POST' });
     const parts = Object.entries(r.steps).map(([k, v]) => `${k} ${v.imported}/${v.rows}`).join(' · ');
     setMsg('erpAllMsg', '同步完成：' + parts);
     await loadErpSyncStatus();
@@ -811,9 +1002,10 @@ async function syncErpPart(type, label) {
   if (type === 'std-hours') return importStdHours();
   setMsg('erpPartMsg', `${label}同步中…`);
   try {
-    const r = await api(urls[type], { method: 'POST' });
+    const r = await api(urls[type] + erpSyncQuery(), { method: 'POST' });
     setMsg('erpPartMsg', `${label}完成：读取 ${r.rows}，新增 ${r.imported}，更新 ${r.updated || 0}`);
     await loadErpSyncStatus();
+    await loadErpReconcile();
   } catch (e) { setMsg('erpPartMsg', `${label}失败：${e.message}`, false); }
 }
 
@@ -1373,6 +1565,83 @@ async function loadQualityTrace() {
   } catch (e) { setMsg('traceMsg', '追溯失败：' + e.message, false); }
 }
 
+function parseCountItems(text) {
+  return text.split('\n').map(line => line.trim()).filter(Boolean).map(line => {
+    const parts = line.split(',').map(p => p.trim());
+    if (parts.length < 3) throw new Error('每行格式：物料编码,批次,实盘数量,备注');
+    const qty = Number(parts[2]);
+    if (!parts[0] || Number.isNaN(qty)) throw new Error(`明细格式不正确：${line}`);
+    return { material_code: parts[0], batch_no: parts[1] || 'DEFAULT', actual_qty: qty, remark: parts[3] || '' };
+  });
+}
+
+async function createCount() {
+  try {
+    const items = parseCountItems($('countItems').value);
+    const payload = {
+      work_date: $('countDate').value,
+      location: $('countLocation').value.trim(),
+      operator: $('countOperator').value.trim(),
+      status: '已确认',
+      items
+    };
+    const r = await api('/api/inventory/counts', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(payload) });
+    setMsg('countMsg', `${r.message}：${r.count_no}，调整 ${r.adjusted} 条`);
+    $('countItems').value = '';
+    await loadInventoryOps();
+    await loadInventory();
+  } catch (e) { setMsg('countMsg', '盘点失败：' + e.message, false); }
+}
+
+async function createTransfer() {
+  const payload = {
+    material_code: $('tfMaterial').value.trim(),
+    batch_no: $('tfBatch').value.trim() || 'DEFAULT',
+    from_location: $('tfFrom').value.trim(),
+    to_location: $('tfTo').value.trim(),
+    quantity: Number($('tfQty').value),
+    operator: $('tfOperator').value.trim()
+  };
+  try {
+    const r = await api('/api/inventory/transfers', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(payload) });
+    setMsg('tfMsg', `调拨成功：${r.transfer_no}`);
+    await loadInventoryOps();
+    await loadInventory();
+  } catch (e) { setMsg('tfMsg', '调拨失败：' + e.message, false); }
+}
+
+async function loadInventoryOps() {
+  try {
+    if (!$('countDate').value) $('countDate').value = new Date().toISOString().slice(0, 10);
+    const counts = await api('/api/inventory/counts');
+    $('countRows').innerHTML = counts.map(c => `
+      <tr><td>${c.count_no}</td><td>${c.work_date || '-'}</td><td>${c.location || '-'}</td>
+      <td>${c.operator || '-'}</td><td>${c.item_count}</td><td>${Number(c.diff_total || 0).toFixed(2)}</td>
+      <td><span class="badge">${c.status}</span></td></tr>`).join('') || '<tr><td colspan="7">暂无盘点记录</td></tr>';
+    const transfers = await api('/api/inventory/transfers');
+    $('transferRows').innerHTML = transfers.map(t => `
+      <tr><td>${t.transfer_no}</td><td>${t.work_date || '-'}</td><td>${t.material_code} ${t.material_name || ''}</td>
+      <td>${t.batch_no}</td><td>${t.from_location}</td><td>${t.to_location}</td><td>${t.quantity}</td>
+      <td>${t.operator || '-'}</td></tr>`).join('') || '<tr><td colspan="8">暂无调拨记录</td></tr>';
+  } catch (e) { console.error(e); }
+}
+
+async function loadBackups() {
+  try {
+    const rows = await api('/api/backups');
+    $('backupRows').innerHTML = rows.map(r => `
+      <tr><td>${r.name}</td><td>${(r.size / 1024).toFixed(1)} KB</td><td>${r.created_at}</td></tr>`).join('') || '<tr><td colspan="3">暂无备份</td></tr>';
+  } catch (e) { console.error(e); }
+}
+
+async function createBackup() {
+  try {
+    const r = await api('/api/backup', { method: 'POST' });
+    setMsg('backupMsg', `备份完成：${r.name}`);
+    await loadBackups();
+  } catch (e) { setMsg('backupMsg', '备份失败：' + e.message, false); }
+}
+
 async function loadAll() {
   const now = new Date();
   const weekday = '日一二三四五六'[now.getDay()];
@@ -1387,13 +1656,16 @@ async function loadAll() {
   await loadOrderModels();
   await loadMaterialOrders();
   await loadInventory();
+  await loadInventoryOps();
   await loadInspectionOrders();
   await loadQuality();
   await loadDashboard();
   await loadErpConfig();
   await loadErpSyncStatus();
+  await loadErpReconcile();
+  await loadBackups();
 }
-loadAll().catch(e => console.error(e));
+initAuth().catch(e => console.error(e));
 </script>
 </body>
 </html>

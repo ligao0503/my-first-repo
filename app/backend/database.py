@@ -43,6 +43,24 @@ def init_db():
                 wecom_userid TEXT
             );
 
+            CREATE TABLE IF NOT EXISTS sys_users (
+                username TEXT PRIMARY KEY,
+                display_name TEXT NOT NULL,
+                role TEXT NOT NULL,
+                salt TEXT NOT NULL,
+                password_hash TEXT NOT NULL,
+                active INTEGER NOT NULL DEFAULT 1,
+                created_at TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS sys_sessions (
+                token TEXT PRIMARY KEY,
+                username TEXT NOT NULL,
+                expires_at TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                FOREIGN KEY(username) REFERENCES sys_users(username) ON DELETE CASCADE
+            );
+
             CREATE TABLE IF NOT EXISTS work_orders (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 order_no TEXT NOT NULL UNIQUE,
@@ -331,6 +349,45 @@ def init_db():
                 operator TEXT,
                 source TEXT,
                 source_id INTEGER,
+                created_at TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS inventory_counts (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                count_no TEXT NOT NULL UNIQUE,
+                work_date TEXT,
+                location TEXT,
+                operator TEXT,
+                status TEXT NOT NULL DEFAULT '已确认',
+                remark TEXT,
+                created_at TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS inventory_count_items (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                count_id INTEGER NOT NULL,
+                material_code TEXT NOT NULL,
+                batch_no TEXT NOT NULL DEFAULT 'DEFAULT',
+                location TEXT,
+                book_qty REAL NOT NULL DEFAULT 0,
+                actual_qty REAL NOT NULL DEFAULT 0,
+                diff_qty REAL NOT NULL DEFAULT 0,
+                remark TEXT,
+                UNIQUE(count_id, material_code, batch_no, location),
+                FOREIGN KEY(count_id) REFERENCES inventory_counts(id) ON DELETE CASCADE
+            );
+
+            CREATE TABLE IF NOT EXISTS inventory_transfers (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                transfer_no TEXT NOT NULL UNIQUE,
+                work_date TEXT,
+                material_code TEXT NOT NULL,
+                batch_no TEXT NOT NULL DEFAULT 'DEFAULT',
+                from_location TEXT NOT NULL,
+                to_location TEXT NOT NULL,
+                quantity REAL NOT NULL DEFAULT 0,
+                operator TEXT,
+                remark TEXT,
                 created_at TEXT NOT NULL
             );
 

@@ -45,6 +45,12 @@
   .log-item:last-child { border-bottom: 0; }
   .log-item small { color: var(--muted); display: block; margin-top: 3px; }
   .tag { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; background: #EFF6FF; color: var(--blue-dark); }
+  .login-overlay { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; background: rgba(11,18,32,.62); padding: 18px; }
+  .login-card { width: 100%; max-width: 360px; background: #fff; border-radius: 18px; padding: 24px; box-shadow: 0 20px 60px rgba(11,18,32,.28); }
+  .login-card h2 { margin: 0 0 6px; font-size: 18px; }
+  .login-card p { margin: 0 0 18px; color: var(--muted); font-size: 12px; }
+  .login-card button { width: 100%; }
+  .login-error { min-height: 18px; margin-top: 8px; color: var(--red); font-size: 12px; }
 </style>
 </head>
 <body>
@@ -104,6 +110,19 @@
   </div>
 </div>
 
+<div id="loginOverlay" class="login-overlay">
+  <div class="login-card">
+    <h2>移动报工登录</h2>
+    <p>请使用操作工或班组长账号登录。</p>
+    <label for="loginUser">用户名</label>
+    <input id="loginUser" value="worker" autocomplete="username" />
+    <label for="loginPass">密码</label>
+    <input id="loginPass" type="password" value="Worker@123" autocomplete="current-password" />
+    <button class="primary" onclick="mobileLogin()">登录</button>
+    <div id="loginError" class="login-error"></div>
+  </div>
+</div>
+
 <script>
 const $ = (id) => document.getElementById(id);
 let orders = [];
@@ -116,9 +135,41 @@ async function api(url, options = {}) {
   if (!res.ok) {
     let text = await res.text();
     try { text = JSON.parse(text).detail || text; } catch (e) {}
+    if (res.status === 401) $('loginOverlay').style.display = 'grid';
     throw new Error(text);
   }
   return res.json();
+}
+
+async function mobileLogin() {
+  $('loginError').textContent = '';
+  try {
+    const res = await fetch('/api/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: $('loginUser').value.trim(), password: $('loginPass').value })
+    });
+    if (!res.ok) {
+      const text = await res.text();
+      let detail = text;
+      try { detail = JSON.parse(text).detail || text; } catch (e) {}
+      throw new Error(detail);
+    }
+    $('loginOverlay').style.display = 'none';
+    await loadBase();
+  } catch (e) {
+    $('loginError').textContent = e.message;
+  }
+}
+
+async function initMobileAuth() {
+  try {
+    await api('/api/auth/me');
+    $('loginOverlay').style.display = 'none';
+    await loadBase();
+  } catch (e) {
+    $('loginOverlay').style.display = 'grid';
+  }
 }
 
 function setMsg(id, text, ok = true) {
@@ -253,7 +304,7 @@ async function scanFrame() {
 function toggleScan() { scanning ? stopScan() : startScan(); }
 
 $('orderLookup').addEventListener('keydown', e => { if (e.key === 'Enter') lookupOrder(); });
-loadBase();
+initMobileAuth();
 </script>
 </body>
 </html>
